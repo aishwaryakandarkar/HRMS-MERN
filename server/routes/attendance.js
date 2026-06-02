@@ -4,10 +4,10 @@ const db = require('../db');
 const { verifyToken } = require('../middleware/auth');
 
 // @route   GET /api/attendance
-// @desc    Get attendance records (optional filter by employee or date)
+// @desc    Get attendance records. Admin sees all; Employee sees only their own.
 // @access  Private
 router.get('/', verifyToken, async (req, res) => {
-  const { employeeId, date } = req.query;
+  const { date } = req.query;
   
   try {
     let queryText = `
@@ -18,9 +18,21 @@ router.get('/', verifyToken, async (req, res) => {
     const params = [];
     const conditions = [];
 
-    if (employeeId) {
-      params.push(employeeId);
-      conditions.push(`a.employee_id = $${params.length}`);
+    // Server-side enforcement: employees only see their own attendance
+    if (req.user.role === 'employee') {
+      if (req.user.employeeId) {
+        params.push(req.user.employeeId);
+        conditions.push(`a.employee_id = $${params.length}`);
+      } else {
+        return res.json([]);
+      }
+    } else {
+      // Admin: support optional employeeId filter from query params
+      const { employeeId } = req.query;
+      if (employeeId) {
+        params.push(employeeId);
+        conditions.push(`a.employee_id = $${params.length}`);
+      }
     }
 
     if (date) {
@@ -50,6 +62,11 @@ router.post('/', verifyToken, async (req, res) => {
 
   if (!employee_id) {
     return res.status(400).json({ error: 'Employee ID is required.' });
+  }
+
+  // Employees can only clock in/out for themselves
+  if (req.user.role === 'employee' && req.user.employeeId !== parseInt(employee_id)) {
+    return res.status(403).json({ error: 'Forbidden. You can only log your own attendance.' });
   }
 
   const attendanceDate = date || new Date().toISOString().split('T')[0];

@@ -6,9 +6,10 @@ import {
   UserCheck, 
   History, 
   Calendar, 
-  Search,
+  Clock3,
   CheckCircle2,
-  Clock3
+  TrendingUp,
+  User
 } from 'lucide-react';
 
 const Attendance = () => {
@@ -19,51 +20,59 @@ const Attendance = () => {
   const [searchDate, setSearchDate] = useState(new Date().toISOString().split('T')[0]);
   const [clockedState, setClockedState] = useState({ clockedIn: false, record: null });
   const [systemTime, setSystemTime] = useState(new Date().toLocaleTimeString());
+  const [errorState, setErrorState] = useState('');
 
-  // Update clock every second
+  const isEmployee = user?.role === 'employee';
+
+  // Live clock ticker
   useEffect(() => {
-    const timer = setInterval(() => {
-      setSystemTime(new Date().toLocaleTimeString());
-    }, 1000);
+    const timer = setInterval(() => setSystemTime(new Date().toLocaleTimeString()), 1000);
     return () => clearInterval(timer);
   }, []);
 
   const defaultMockEmployees = [
-    { id: 1, first_name: 'John', last_name: 'Doe', employee_code: 'EMP001', department: 'Computer Science' },
-    { id: 2, first_name: 'Jane', last_name: 'Smith', employee_code: 'EMP002', department: 'Electronics' },
-    { id: 3, first_name: 'Robert', last_name: 'Johnson', employee_code: 'EMP003', department: 'Mechanical' }
+    { id: 1, first_name: 'John', last_name: 'Doe', employee_code: 'EMP001', department: 'Computer Science', email: 'john.doe@college.edu' },
+    { id: 2, first_name: 'Jane', last_name: 'Smith', employee_code: 'EMP002', department: 'Electronics', email: 'jane.smith@college.edu' },
+    { id: 3, first_name: 'Robert', last_name: 'Johnson', employee_code: 'EMP003', department: 'Mechanical', email: 'robert.johnson@college.edu' }
   ];
 
   const defaultMockAttendance = [
     {
-      id: 1,
-      employee_id: 1,
-      first_name: 'John',
-      last_name: 'Doe',
-      employee_code: 'EMP001',
-      department: 'Computer Science',
-      date: new Date().toISOString().split('T')[0],
-      clock_in: '09:00:00',
-      clock_out: '17:00:00',
-      status: 'Present'
+      id: 1, employee_id: 1, first_name: 'John', last_name: 'Doe',
+      employee_code: 'EMP001', department: 'Computer Science',
+      date: new Date().toISOString().split('T')[0], clock_in: '09:00:00', clock_out: '17:00:00', status: 'Present'
     },
     {
-      id: 2,
-      employee_id: 2,
-      first_name: 'Jane',
-      last_name: 'Smith',
-      employee_code: 'EMP002',
-      department: 'Electronics',
-      date: new Date().toISOString().split('T')[0],
-      clock_in: '09:42:15',
-      clock_out: null,
-      status: 'Late'
+      id: 2, employee_id: 2, first_name: 'Jane', last_name: 'Smith',
+      employee_code: 'EMP002', department: 'Electronics',
+      date: new Date().toISOString().split('T')[0], clock_in: '09:42:15', clock_out: null, status: 'Late'
     }
   ];
 
+  const checkCurrentUserState = (attList, empList) => {
+    // Use JWT employeeId first, then fall back to email matching
+    const myEmpId = user?.employeeId;
+    const employeeProfile = myEmpId
+      ? empList.find(e => e.id === myEmpId)
+      : empList.find(e => e.email === user?.email);
+
+    if (!employeeProfile) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const todaysRecord = attList.find(
+      a => a.employee_id === employeeProfile.id && a.date && a.date.includes(todayStr)
+    );
+
+    if (todaysRecord) {
+      setClockedState({ clockedIn: !todaysRecord.clock_out, record: todaysRecord });
+    } else {
+      setClockedState({ clockedIn: false, record: null });
+    }
+  };
+
   const loadData = async () => {
     try {
-      // 1. Fetch employees
+      // Fetch employees — server returns only own for employee role
       const empRes = await fetch('/api/employees', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -73,7 +82,7 @@ const Attendance = () => {
         setEmployees(loadedEmployees);
       }
 
-      // 2. Fetch attendance
+      // Fetch attendance — server enforces role-based filtering
       const attRes = await fetch(`/api/attendance?date=${searchDate}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -86,38 +95,29 @@ const Attendance = () => {
       }
     } catch (err) {
       console.warn('Attendance GET failed. Loading client-side mock logs...');
-      const savedEmployees = localStorage.getItem('hrms_employees_mock') 
-        ? JSON.parse(localStorage.getItem('hrms_employees_mock')) 
+      const savedEmployees = localStorage.getItem('hrms_employees_mock')
+        ? JSON.parse(localStorage.getItem('hrms_employees_mock'))
         : defaultMockEmployees;
-      
       setEmployees(savedEmployees);
 
       const savedAttendance = localStorage.getItem('hrms_attendance_mock')
         ? JSON.parse(localStorage.getItem('hrms_attendance_mock'))
         : defaultMockAttendance;
 
-      setAttendance(savedAttendance);
+      // For employees, only show their own records as fallback
+      const myEmpId = user?.employeeId;
+      const emp = myEmpId
+        ? savedEmployees.find(e => e.id === myEmpId)
+        : savedEmployees.find(e => e.email === user?.email);
+
+      const filtered = isEmployee && emp
+        ? savedAttendance.filter(a => a.employee_id === emp.id)
+        : savedAttendance;
+
+      setAttendance(filtered);
       checkCurrentUserState(savedAttendance, savedEmployees);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const checkCurrentUserState = (attList, empList) => {
-    // Determine if current logged in employee has checked in today
-    const employeeProfile = empList.find(e => e.email === user?.email);
-    if (!employeeProfile) return;
-
-    const todayStr = new Date().toISOString().split('T')[0];
-    const todaysRecord = attList.find(a => a.employee_id === employeeProfile.id && a.date.includes(todayStr));
-
-    if (todaysRecord) {
-      setClockedState({
-        clockedIn: !todaysRecord.clock_out,
-        record: todaysRecord
-      });
-    } else {
-      setClockedState({ clockedIn: false, record: null });
     }
   };
 
@@ -127,10 +127,17 @@ const Attendance = () => {
 
   const handleClockAction = async () => {
     setErrorState('');
-    
-    // Find current employee id
-    const empProfile = employees.find(e => e.email === user?.email);
-    const targetEmpId = empProfile ? empProfile.id : 1; // default to 1 for admin clock demo
+
+    const myEmpId = user?.employeeId;
+    const empProfile = myEmpId
+      ? employees.find(e => e.id === myEmpId)
+      : employees.find(e => e.email === user?.email);
+    const targetEmpId = empProfile ? empProfile.id : (isEmployee ? null : 1);
+
+    if (!targetEmpId) {
+      setErrorState('No employee profile is linked to your account. Contact HR.');
+      return;
+    }
 
     const body = {
       employee_id: targetEmpId,
@@ -138,20 +145,15 @@ const Attendance = () => {
     };
 
     if (clockedState.clockedIn && clockedState.record) {
-      // Clock out
       body.clock_out = new Date().toTimeString().split(' ')[0];
     } else {
-      // Clock in
       body.clock_in = new Date().toTimeString().split(' ')[0];
     }
 
     try {
       const response = await fetch('/api/attendance', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
       if (response.ok) {
@@ -160,37 +162,26 @@ const Attendance = () => {
         throw new Error('API update failed');
       }
     } catch (err) {
-      // Offline fallback state update
+      // Offline fallback
       const todayStr = new Date().toISOString().split('T')[0];
       const timeStr = new Date().toTimeString().split(' ')[0];
-      
       let updatedAttendance = [...attendance];
+
       const targetEmp = employees.find(e => e.id === targetEmpId) || {
-        first_name: 'Admin',
-        last_name: 'Professor',
-        employee_code: 'ADM001',
-        department: 'Administration'
+        first_name: 'Faculty', last_name: 'Member', employee_code: 'EMP001', department: 'Administration'
       };
 
       if (clockedState.clockedIn && clockedState.record) {
-        // Clock out local edit
-        updatedAttendance = attendance.map(a => 
-          a.employee_id === targetEmpId && a.date.includes(todayStr)
-            ? { ...a, clock_out: timeStr } 
-            : a
+        updatedAttendance = attendance.map(a =>
+          a.employee_id === targetEmpId && a.date && a.date.includes(todayStr)
+            ? { ...a, clock_out: timeStr } : a
         );
       } else {
-        // Clock in local creation
         const newRecord = {
-          id: Date.now(),
-          employee_id: targetEmpId,
-          first_name: targetEmp.first_name,
-          last_name: targetEmp.last_name,
-          employee_code: targetEmp.employee_code,
-          department: targetEmp.department,
-          date: todayStr,
-          clock_in: timeStr,
-          clock_out: null,
+          id: Date.now(), employee_id: targetEmpId,
+          first_name: targetEmp.first_name, last_name: targetEmp.last_name,
+          employee_code: targetEmp.employee_code, department: targetEmp.department,
+          date: todayStr, clock_in: timeStr, clock_out: null,
           status: timeStr > '09:30:00' ? 'Late' : 'Present'
         };
         updatedAttendance.push(newRecord);
@@ -202,49 +193,61 @@ const Attendance = () => {
     }
   };
 
-  const [errorState, setErrorState] = useState('');
+  // Personal stats for employee role
+  const myPresentDays = isEmployee ? attendance.filter(a => a.status === 'Present').length : 0;
+  const myLateDays = isEmployee ? attendance.filter(a => a.status === 'Late').length : 0;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page Header */}
       <div className="border-b border-slate-900 pb-5">
         <h2 className="text-2xl font-bold tracking-tight text-white">Attendance Tracking</h2>
-        <p className="text-sm text-slate-400 mt-1">Simulate employee terminal check-ins and review historical clock records.</p>
+        <p className="text-sm text-slate-400 mt-1">
+          {isEmployee
+            ? 'Clock in/out and review your personal attendance history.'
+            : 'Simulate employee terminal check-ins and review historical clock records.'}
+        </p>
       </div>
 
-      {/* Grid: Clock Panel vs Quick Stats */}
+      {/* Grid: Clock Panel + Stats */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-        {/* Active Clock Panel */}
+        {/* Clock Panel — shown to everyone */}
         <div className="glass-panel rounded-xl p-6 border border-slate-900 flex flex-col items-center justify-between text-center relative overflow-hidden">
-          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-brand-500 to-indigo-500"></div>
-          
+          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-brand-500 to-indigo-500" />
+
           <div className="mt-4">
             <div className="p-3 bg-brand-500/10 rounded-full inline-flex text-brand-400 mb-3 animate-pulse">
               <MapPin className="h-6 w-6" />
             </div>
             <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Campus Geo-Location</p>
-            <p className="text-sm text-slate-300 font-medium mt-0.5">Academic Block - II</p>
+            <p className="text-sm text-slate-300 font-medium mt-0.5">Academic Block – II</p>
           </div>
 
           <div className="my-8">
             <p className="text-4xl font-extrabold text-white tracking-tight font-mono">{systemTime}</p>
-            <p className="text-xs text-slate-500 mt-2 font-medium">{new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+            <p className="text-xs text-slate-500 mt-2 font-medium">
+              {new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            </p>
           </div>
 
           <button
             onClick={handleClockAction}
             className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm shadow-xl transition-all duration-300 flex justify-center items-center gap-2 active:scale-[0.98] ${
-              clockedState.clockedIn 
-                ? 'bg-gradient-to-r from-rose-600 to-red-500 hover:brightness-115 text-white shadow-red-500/10' 
-                : 'bg-gradient-to-r from-brand-600 to-indigo-500 hover:brightness-115 text-white shadow-brand-500/10'
+              clockedState.clockedIn
+                ? 'bg-gradient-to-r from-rose-600 to-red-500 hover:brightness-110 text-white shadow-red-500/10'
+                : 'bg-gradient-to-r from-brand-600 to-indigo-500 hover:brightness-110 text-white shadow-brand-500/10'
             }`}
           >
-            <Clock className="h-4.5 w-4.5" />
-            {clockedState.clockedIn ? 'Trigger Clock Out' : 'Trigger Clock In'}
+            <Clock className="h-4 w-4" />
+            {clockedState.clockedIn ? 'Clock Out' : 'Clock In'}
           </button>
 
+          {errorState && (
+            <p className="mt-3 text-xs text-rose-400 font-medium">{errorState}</p>
+          )}
+
           {clockedState.record && (
-            <div className="mt-5 text-left w-full border-t border-slate-850 pt-4 text-xs space-y-2">
+            <div className="mt-5 text-left w-full border-t border-slate-800 pt-4 text-xs space-y-2">
               <div className="flex justify-between">
                 <span className="text-slate-500">Check In Time:</span>
                 <span className="font-semibold text-slate-300">{clockedState.record.clock_in}</span>
@@ -263,41 +266,71 @@ const Attendance = () => {
           )}
         </div>
 
-        {/* Attendance Stats Cards */}
+        {/* Stats panel */}
         <div className="md:col-span-2 space-y-6 flex flex-col justify-between">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 h-full">
-            <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
-              <div>
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Today's Roster Status</span>
-                <span className="text-3xl font-extrabold text-white mt-2 block">
-                  {attendance.filter(a => a.status === 'Present' || a.status === 'Late').length} / {employees.length}
-                </span>
-                <span className="text-xs text-slate-400 mt-1 block">Staff members present today</span>
-              </div>
-              <div className="mt-4 flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
-                <UserCheck className="h-4 w-4" /> Present Status Logs Active
-              </div>
-            </div>
-
-            <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
-              <div>
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Late Arrival Rate</span>
-                <span className="text-3xl font-extrabold text-amber-400 mt-2 block">
-                  {Math.round((attendance.filter(a => a.status === 'Late').length / Math.max(1, attendance.length)) * 100)}%
-                </span>
-                <span className="text-xs text-slate-400 mt-1 block">Arrived past grace period (9:30 AM)</span>
-              </div>
-              <div className="mt-4 flex items-center gap-1.5 text-xs text-amber-400 font-medium">
-                <Clock3 className="h-4 w-4" /> Threshold Audit active
-              </div>
-            </div>
+            {isEmployee ? (
+              // Employee: personal stats
+              <>
+                <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">My Present Days</span>
+                    <span className="text-3xl font-extrabold text-emerald-400 mt-2 block">{myPresentDays}</span>
+                    <span className="text-xs text-slate-400 mt-1 block">On-time arrivals in filtered range</span>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
+                    <CheckCircle2 className="h-4 w-4" /> Present days counted
+                  </div>
+                </div>
+                <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">My Late Arrivals</span>
+                    <span className="text-3xl font-extrabold text-amber-400 mt-2 block">{myLateDays}</span>
+                    <span className="text-xs text-slate-400 mt-1 block">Past 9:30 AM grace period</span>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1.5 text-xs text-amber-400 font-medium">
+                    <Clock3 className="h-4 w-4" /> Threshold audit active
+                  </div>
+                </div>
+              </>
+            ) : (
+              // Admin: campus-wide stats
+              <>
+                <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Today's Roster Status</span>
+                    <span className="text-3xl font-extrabold text-white mt-2 block">
+                      {attendance.filter(a => a.status === 'Present' || a.status === 'Late').length} / {employees.length}
+                    </span>
+                    <span className="text-xs text-slate-400 mt-1 block">Staff members present today</span>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
+                    <UserCheck className="h-4 w-4" /> Present Status Logs Active
+                  </div>
+                </div>
+                <div className="glass-panel rounded-xl p-5 border border-slate-900 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Late Arrival Rate</span>
+                    <span className="text-3xl font-extrabold text-amber-400 mt-2 block">
+                      {Math.round((attendance.filter(a => a.status === 'Late').length / Math.max(1, attendance.length)) * 100)}%
+                    </span>
+                    <span className="text-xs text-slate-400 mt-1 block">Arrived past grace period (9:30 AM)</span>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1.5 text-xs text-amber-400 font-medium">
+                    <Clock3 className="h-4 w-4" /> Threshold Audit active
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          {/* Date Picker Filter */}
+          {/* Date filter */}
           <div className="glass-panel rounded-xl p-4 border border-slate-900 flex items-center gap-4 bg-slate-950/20">
             <Calendar className="h-5 w-5 text-slate-400" />
             <div className="flex-1">
-              <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Review Specific Date Logs</label>
+              <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+                {isEmployee ? 'Browse My Attendance by Date' : 'Review Specific Date Logs'}
+              </label>
               <input
                 type="date"
                 value={searchDate}
@@ -309,11 +342,13 @@ const Attendance = () => {
         </div>
       </div>
 
-      {/* Today's Log Roster Table */}
+      {/* Attendance Log Table */}
       <div className="glass-panel border border-slate-900 rounded-xl overflow-hidden shadow-2xl">
-        <div className="px-6 py-4.5 border-b border-slate-900 bg-slate-950/40 flex items-center gap-2">
+        <div className="px-6 py-4 border-b border-slate-900 bg-slate-950/40 flex items-center gap-2">
           <History className="h-5 w-5 text-brand-400" />
-          <h3 className="text-base font-semibold text-slate-200">Daily Attendance Logs ({searchDate})</h3>
+          <h3 className="text-base font-semibold text-slate-200">
+            {isEmployee ? `My Attendance Log — ${searchDate}` : `Daily Attendance Logs (${searchDate})`}
+          </h3>
         </div>
 
         <div className="overflow-x-auto">
@@ -332,13 +367,13 @@ const Attendance = () => {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="text-center py-8 text-slate-500">
-                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent mx-auto"></div>
+                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent mx-auto" />
                   </td>
                 </tr>
               ) : attendance.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-sm text-slate-500">
-                    No check-in logs recorded for this date.
+                  <td colSpan={6} className="text-center py-12 text-sm text-slate-500">
+                    {isEmployee ? 'No attendance record found for this date.' : 'No check-in logs recorded for this date.'}
                   </td>
                 </tr>
               ) : (
@@ -353,8 +388,8 @@ const Attendance = () => {
                     </td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                        att.status === 'Present' 
-                          ? 'bg-emerald-500/10 text-emerald-400' 
+                        att.status === 'Present'
+                          ? 'bg-emerald-500/10 text-emerald-400'
                           : att.status === 'Late'
                           ? 'bg-amber-500/10 text-amber-400'
                           : 'bg-rose-500/10 text-rose-400'

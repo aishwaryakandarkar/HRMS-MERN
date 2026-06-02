@@ -102,6 +102,9 @@ const Dashboard = () => {
   // Customized colors for Recharts department distribution
   const COLORS = ['#6366f1', '#4f46e5', '#818cf8', '#a5b4fc', '#c7d2fe'];
 
+  const { user } = useContext(AuthContext);
+  const isAdmin = user?.role === 'admin';
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Welcome Banner */}
@@ -110,9 +113,14 @@ const Dashboard = () => {
           <Award className="h-40 w-40 text-brand-400" />
         </div>
         <div className="relative z-10 space-y-2">
-          <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">Administrative Dashboard</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            {isAdmin ? 'Administrative Dashboard' : `Welcome back, ${user?.name || 'Faculty Member'}`}
+          </h2>
           <p className="text-slate-400 max-w-2xl">
-            Manage your faculty members, track monthly attendance metrics, analyze leave submissions, and run payroll calculations efficiently.
+            {isAdmin 
+              ? 'Manage your faculty members, track monthly attendance metrics, analyze leave submissions, and run payroll calculations efficiently.'
+              : 'Access your profile, clock in or out to log attendance, apply for leave requests, and view your monthly salary slip details.'
+            }
           </p>
         </div>
       </div>

@@ -2,13 +2,27 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { verifyToken, isAdmin } = require('../middleware/auth');
-const bcrypt = require('bcryptjs');
 
 // @route   GET /api/employees
-// @desc    Get all employees
+// @desc    Get employees. Admin sees all; Employee sees only their own profile.
 // @access  Private
 router.get('/', verifyToken, async (req, res) => {
   try {
+    // Server-side enforcement: employees only see their own profile
+    if (req.user.role === 'employee') {
+      if (!req.user.employeeId) {
+        return res.json([]);
+      }
+      const result = await db.query(`
+        SELECT e.*, u.email as user_email, u.role 
+        FROM employees e
+        LEFT JOIN users u ON e.user_id = u.id
+        WHERE e.id = $1
+      `, [req.user.employeeId]);
+      return res.json(result.rows);
+    }
+
+    // Admin: get all employees
     const result = await db.query(`
       SELECT e.*, u.email as user_email, u.role 
       FROM employees e
@@ -26,8 +40,16 @@ router.get('/', verifyToken, async (req, res) => {
 // @desc    Get employee by ID
 // @access  Private
 router.get('/:id', verifyToken, async (req, res) => {
+  // Employees can only view their own profile
+  if (req.user.role === 'employee' && req.user.employeeId !== parseInt(req.params.id)) {
+    return res.status(403).json({ error: 'Forbidden. You can only view your own profile.' });
+  }
+
   try {
-    const result = await db.query('SELECT * FROM employees WHERE id = $1', [req.params.id]);
+    const result = await db.query(
+      'SELECT e.*, u.email as user_email FROM employees e LEFT JOIN users u ON e.user_id = u.id WHERE e.id = $1',
+      [req.params.id]
+    );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Employee not found.' });
     }
@@ -56,7 +78,8 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
     aadhar,
     status,
     create_login,
-    password
+    password,
+    total_leaves
   } = req.body;
 
   if (!employee_code || !first_name || !last_name || !email || !department || !designation || !joining_date || !salary) {
@@ -74,6 +97,7 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
 
     // If create_login is requested, insert into users first
     if (create_login && password) {
+      const bcrypt = require('bcryptjs');
       const userCheck = await db.query('SELECT * FROM users WHERE email = $1', [email]);
       if (userCheck.rows.length > 0) {
         return res.status(400).json({ error: 'A login account with this email already exists.' });
@@ -92,8 +116,8 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
     // Insert Employee profile
     const result = await db.query(
       `INSERT INTO employees 
-      (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status, total_leaves)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *`,
       [
         userId,
@@ -108,7 +132,8 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
         salary,
         pan || null,
         aadhar || null,
-        status || 'Active'
+        status || 'Active',
+        total_leaves || 35
       ]
     );
 
@@ -134,7 +159,8 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
     salary,
     pan,
     aadhar,
-    status
+    status,
+    total_leaves
   } = req.body;
 
   try {
@@ -150,8 +176,9 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
     const result = await db.query(
       `UPDATE employees 
       SET first_name = $1, last_name = $2, email = $3, phone = $4, department = $5, 
-          designation = $6, joining_date = $7, salary = $8, pan = $9, aadhar = $10, status = $11
-      WHERE id = $12
+          designation = $6, joining_date = $7, salary = $8, pan = $9, aadhar = $10, status = $11,
+          total_leaves = $12
+      WHERE id = $13
       RETURNING *`,
       [
         first_name || currentEmp.first_name,
@@ -165,6 +192,7 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
         pan !== undefined ? pan : currentEmp.pan,
         aadhar !== undefined ? aadhar : currentEmp.aadhar,
         status || currentEmp.status,
+        total_leaves !== undefined ? total_leaves : currentEmp.total_leaves,
         req.params.id
       ]
     );
@@ -195,7 +223,6 @@ router.delete('/:id', verifyToken, isAdmin, async (req, res) => {
 
     // Delete associated login user if any
     if (emp.user_id) {
-      await db.query('DELETE JOIN users WHERE id = $1', [emp.user_id]).catch(() => {}); // catch any issue, cascade handles it if needed
       await db.query('DELETE FROM users WHERE id = $1', [emp.user_id]);
     }
 

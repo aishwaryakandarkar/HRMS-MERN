@@ -93,7 +93,7 @@ const MainLayout = () => {
     { name: 'Employees', path: '/employees', icon: Users },
     { name: 'Attendance', path: '/attendance', icon: CalendarClock },
     { name: 'Leaves', path: '/leaves', icon: FileSpreadsheet },
-    { name: 'Payroll Calculator', path: '/payroll', icon: Calculator },
+    { name: 'Payroll', path: '/payroll', icon: Calculator },
   ];
 
   return (

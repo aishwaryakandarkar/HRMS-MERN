@@ -31,6 +31,7 @@ CREATE TABLE employees (
     pan VARCHAR(10),
     aadhar VARCHAR(12),
     status VARCHAR(20) DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive')),
+    total_leaves INT DEFAULT 35,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -61,14 +62,14 @@ CREATE TABLE leaves (
 -- Sample Data Seeding
 -- Admin Password hash corresponds to 'admin123' hashed with bcrypt
 INSERT INTO users (email, password_hash, role) VALUES 
-('admin@college.edu', '$2a$10$tMh4G7GqE7Z/t.b4Kx6zOumj31aQ.v3eSg.g4T.sC2s3.6pD9aQk.', 'admin'),
-('john.doe@college.edu', '$2a$10$tMh4G7GqE7Z/t.b4Kx6zOumj31aQ.v3eSg.g4T.sC2s3.6pD9aQk.', 'employee'),
-('jane.smith@college.edu', '$2a$10$tMh4G7GqE7Z/t.b4Kx6zOumj31aQ.v3eSg.g4T.sC2s3.6pD9aQk.', 'employee');
+('admin@college.edu', '$2a$10$JUjkhyNvBcVI.e.s3cIJXOIZJYfTWC59sePI.XKJbt8DnlLPvJB8i', 'admin'),
+('john.doe@college.edu', '$2a$10$JUjkhyNvBcVI.e.s3cIJXOIZJYfTWC59sePI.XKJbt8DnlLPvJB8i', 'employee'),
+('jane.smith@college.edu', '$2a$10$JUjkhyNvBcVI.e.s3cIJXOIZJYfTWC59sePI.XKJbt8DnlLPvJB8i', 'employee');
 
 -- Insert corresponding Employee details
-INSERT INTO employees (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status) VALUES
-(2, 'EMP001', 'John', 'Doe', 'john.doe@college.edu', '9876543210', 'Computer Science', 'Assistant Professor', '2023-01-15', 75000.00, 'ABCDE1234F', '123456789012', 'Active'),
-(3, 'EMP002', 'Jane', 'Smith', 'jane.smith@college.edu', '9876543211', 'Electronics', 'Professor', '2021-06-10', 120000.00, 'WXYZR9876G', '987654321098', 'Active');
+INSERT INTO employees (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status, total_leaves) VALUES
+(2, 'EMP001', 'John', 'Doe', 'john.doe@college.edu', '9876543210', 'Computer Science', 'Assistant Professor', '2023-01-15', 75000.00, 'ABCDE1234F', '123456789012', 'Active', 35),
+(3, 'EMP002', 'Jane', 'Smith', 'jane.smith@college.edu', '9876543211', 'Electronics', 'Professor', '2021-06-10', 120000.00, 'WXYZR9876G', '987654321098', 'Active', 35);
 
 -- Seed initial attendance records (e.g. today's date)
 INSERT INTO attendance (employee_id, date, clock_in, clock_out, status) VALUES
