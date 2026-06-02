@@ -22,6 +22,8 @@ const attendanceRoutes = require('./routes/attendance');
 const leaveRoutes = require('./routes/leaves');
 const payrollRoutes = require('./routes/payroll');
 const dashboardRoutes = require('./routes/dashboard');
+const expenseRoutes = require('./routes/expenses');
+const holidayRoutes = require('./routes/holidays');
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
@@ -30,6 +32,8 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/leaves', leaveRoutes);
 app.use('/api/payroll', payrollRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/expenses', expenseRoutes);
+app.use('/api/holidays', holidayRoutes);
 
 // Create and start the HTTP server with port conflict handling
 const startExpressServer = (port) => {

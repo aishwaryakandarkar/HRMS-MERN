@@ -10,7 +10,9 @@ import {
   Menu, 
   X, 
   User, 
-  GraduationCap
+  GraduationCap,
+  Wallet,
+  Info
 } from 'lucide-react';
 
 // Pages
@@ -20,6 +22,8 @@ import Employees from './pages/Employees';
 import Attendance from './pages/Attendance';
 import Leaves from './pages/Leaves';
 import Payroll from './pages/Payroll';
+import Expenses from './pages/Expenses';
+import QuickInfo from './pages/QuickInfo';
 
 // Auth Context
 export const AuthContext = createContext(null);
@@ -94,6 +98,8 @@ const MainLayout = () => {
     { name: 'Attendance', path: '/attendance', icon: CalendarClock },
     { name: 'Leaves', path: '/leaves', icon: FileSpreadsheet },
     { name: 'Payroll', path: '/payroll', icon: Calculator },
+    { name: 'Expenses', path: '/expenses', icon: Wallet },
+    { name: 'Quick Info', path: '/quickinfo', icon: Info },
   ];
 
   return (
@@ -191,6 +197,8 @@ const MainLayout = () => {
             <Route path="/attendance" element={<Attendance />} />
             <Route path="/leaves" element={<Leaves />} />
             <Route path="/payroll" element={<Payroll />} />
+            <Route path="/expenses" element={<Expenses />} />
+            <Route path="/quickinfo" element={<QuickInfo />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

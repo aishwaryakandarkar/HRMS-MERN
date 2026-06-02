@@ -15,33 +15,51 @@ router.get('/balance/:employee_id', verifyToken, async (req, res) => {
   }
 
   try {
-    // Get total_leaves from employee record
-    const empResult = await db.query(
-      'SELECT total_leaves FROM employees WHERE id = $1',
-      [employee_id]
-    );
+    // Check if employee exists
+    const empResult = await db.query('SELECT gender FROM employees WHERE id = $1', [employee_id]);
     if (empResult.rows.length === 0) {
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    const totalLeaves = empResult.rows[0].total_leaves || 35;
-
-    // Count approved leaves (sum of days)
-    const leavesResult = await db.query(
-      `SELECT COALESCE(SUM(end_date - start_date + 1), 0) AS used_days
-       FROM leaves
-       WHERE employee_id = $1 AND status = 'Approved'`,
+    let balancesResult = await db.query(
+      'SELECT * FROM leave_balances WHERE employee_id = $1 ORDER BY leave_type ASC',
       [employee_id]
     );
 
-    const usedLeaves = parseInt(leavesResult.rows[0].used_days) || 0;
-    const remainingLeaves = Math.max(0, totalLeaves - usedLeaves);
+    if (balancesResult.rows.length === 0) {
+      // Auto-seed default balances on the fly
+      const gender = empResult.rows[0].gender || 'Male';
+      const isFemale = gender.toLowerCase() === 'female';
+      const defaultBalances = [
+        { type: 'CL', total: 12 },
+        { type: 'SL', total: 15 },
+        { type: 'EL', total: 15 },
+        { type: 'ML', total: isFemale ? 90 : 0 },
+        { type: 'PL', total: 3 },
+        { type: 'LOP', total: 999 }
+      ];
 
-    res.json({
-      total_leaves: totalLeaves,
-      used_leaves: usedLeaves,
-      remaining_leaves: remainingLeaves
-    });
+      for (const bal of defaultBalances) {
+        await db.query(
+          'INSERT INTO leave_balances (employee_id, leave_type, total_leaves, used_leaves) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING',
+          [employee_id, bal.type, bal.total]
+        );
+      }
+
+      balancesResult = await db.query(
+        'SELECT * FROM leave_balances WHERE employee_id = $1 ORDER BY leave_type ASC',
+        [employee_id]
+      );
+    }
+
+    const formattedBalances = balancesResult.rows.map(row => ({
+      leave_type: row.leave_type,
+      total_leaves: row.total_leaves,
+      used_leaves: row.used_leaves,
+      remaining_leaves: Math.max(0, row.total_leaves - row.used_leaves)
+    }));
+
+    res.json(formattedBalances);
   } catch (error) {
     console.error('Error fetching leave balance:', error);
     res.status(500).json({ error: 'Server error fetching leave balance.' });
@@ -105,7 +123,29 @@ router.post('/', verifyToken, async (req, res) => {
     return res.status(403).json({ error: 'Forbidden. You can only apply leave for yourself.' });
   }
 
+  const duration = Math.ceil((new Date(end_date) - new Date(start_date)) / (1000 * 60 * 60 * 24)) + 1;
+
   try {
+    // Validate balance if not LOP
+    if (leave_type !== 'LOP') {
+      const balanceCheck = await db.query(
+        'SELECT total_leaves, used_leaves FROM leave_balances WHERE employee_id = $1 AND leave_type = $2',
+        [employee_id, leave_type]
+      );
+      
+      if (balanceCheck.rows.length > 0) {
+        const bal = balanceCheck.rows[0];
+        const remaining = bal.total_leaves - bal.used_leaves;
+        if (remaining < duration) {
+          return res.status(400).json({ 
+            error: `Insufficient leave balance for ${leave_type}. Remaining: ${remaining}, Requested: ${duration}` 
+          });
+        }
+      } else {
+        return res.status(400).json({ error: 'Leave balance not initialized for this type.' });
+      }
+    }
+
     const result = await db.query(
       `INSERT INTO leaves (employee_id, leave_type, start_date, end_date, reason, status)
        VALUES ($1, $2, $3, $4, $5, 'Pending')
@@ -136,6 +176,8 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Leave request not found.' });
     }
 
+    const leave = leaveCheck.rows[0];
+
     const result = await db.query(
       `UPDATE leaves 
        SET status = $1, approved_by = $2
@@ -144,7 +186,21 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
       [status, adminUserId, req.params.id]
     );
 
-    res.json(result.rows[0]);
+    const updatedLeave = result.rows[0];
+
+    // Recalculate used leaves for this employee and leave type
+    await db.query(
+      `UPDATE leave_balances 
+       SET used_leaves = (
+         SELECT COALESCE(SUM(end_date - start_date + 1), 0)
+         FROM leaves
+         WHERE employee_id = $1 AND leave_type = $2 AND status = 'Approved'
+       )
+       WHERE employee_id = $1 AND leave_type = $2`,
+      [leave.employee_id, leave.leave_type]
+    );
+
+    res.json(updatedLeave);
   } catch (error) {
     console.error('Error updating leave status:', error);
     res.status(500).json({ error: 'Server error updating leave status.' });

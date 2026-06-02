@@ -116,4 +116,131 @@ router.post('/', verifyToken, async (req, res) => {
   }
 });
 
+// @route   GET /api/attendance/today/:employee_id
+// @desc    Check today's attendance status for an employee
+// @access  Private
+router.get('/today/:employee_id', verifyToken, async (req, res) => {
+  const { employee_id } = req.params;
+
+  if (req.user.role === 'employee' && req.user.employeeId !== parseInt(employee_id)) {
+    return res.status(403).json({ error: 'Forbidden. You can only view your own attendance.' });
+  }
+
+  try {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const result = await db.query(
+      'SELECT * FROM attendance WHERE employee_id = $1 AND date = $2',
+      [employee_id, todayStr]
+    );
+
+    if (result.rows.length === 0) {
+      return res.json({ clockedIn: false, clockedOut: false, record: null });
+    }
+
+    const record = result.rows[0];
+    res.json({
+      clockedIn: !!record.clock_in,
+      clockedOut: !!record.clock_out,
+      record
+    });
+  } catch (error) {
+    console.error('Error fetching today\'s attendance status:', error);
+    res.status(500).json({ error: 'Server error fetching today\'s status.' });
+  }
+});
+
+// @route   POST /api/attendance/clockin
+// @desc    Clock in for today
+// @access  Private
+router.post('/clockin', verifyToken, async (req, res) => {
+  const { employee_id } = req.body;
+
+  if (!employee_id) {
+    return res.status(400).json({ error: 'Employee ID is required.' });
+  }
+
+  if (req.user.role === 'employee' && req.user.employeeId !== parseInt(employee_id)) {
+    return res.status(403).json({ error: 'Forbidden. You can only log your own attendance.' });
+  }
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const currentTime = new Date().toTimeString().split(' ')[0]; // HH:MM:SS
+  let finalStatus = 'Present';
+
+  // Late grace period: 9:30 AM
+  if (currentTime > '09:30:00') {
+    finalStatus = 'Late';
+  }
+
+  try {
+    const checkExist = await db.query(
+      'SELECT * FROM attendance WHERE employee_id = $1 AND date = $2',
+      [employee_id, todayStr]
+    );
+
+    if (checkExist.rows.length > 0) {
+      return res.status(400).json({ error: 'You have already clocked in today!' });
+    }
+
+    const result = await db.query(
+      `INSERT INTO attendance (employee_id, date, clock_in, clock_out, status)
+       VALUES ($1, $2, $3, NULL, $4)
+       RETURNING *`,
+      [employee_id, todayStr, currentTime, finalStatus]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    console.error('Error in clock-in:', error);
+    res.status(500).json({ error: 'Server error during clock-in.' });
+  }
+});
+
+// @route   POST /api/attendance/clockout
+// @desc    Clock out for today
+// @access  Private
+router.post('/clockout', verifyToken, async (req, res) => {
+  const { employee_id } = req.body;
+
+  if (!employee_id) {
+    return res.status(400).json({ error: 'Employee ID is required.' });
+  }
+
+  if (req.user.role === 'employee' && req.user.employeeId !== parseInt(employee_id)) {
+    return res.status(403).json({ error: 'Forbidden. You can only log your own attendance.' });
+  }
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const currentTime = new Date().toTimeString().split(' ')[0]; // HH:MM:SS
+
+  try {
+    const checkExist = await db.query(
+      'SELECT * FROM attendance WHERE employee_id = $1 AND date = $2',
+      [employee_id, todayStr]
+    );
+
+    if (checkExist.rows.length === 0) {
+      return res.status(400).json({ error: 'No clock-in record found for today.' });
+    }
+
+    const record = checkExist.rows[0];
+    if (record.clock_out) {
+      return res.status(400).json({ error: 'You have already clocked out today.' });
+    }
+
+    const result = await db.query(
+      `UPDATE attendance 
+       SET clock_out = $1 
+       WHERE id = $2
+       RETURNING *`,
+      [currentTime, record.id]
+    );
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('Error in clock-out:', error);
+    res.status(500).json({ error: 'Server error during clock-out.' });
+  }
+});
+
 module.exports = router;

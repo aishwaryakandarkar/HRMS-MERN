@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { verifyToken } = require('../middleware/auth');
 const db = require('../db');
 require('dotenv').config();
 
@@ -106,6 +107,24 @@ router.post('/login', async (req, res) => {
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Server error during login.' });
+  }
+});
+
+// @route   GET /api/auth/admins
+// @desc    Get list of admin users
+// @access  Private
+router.get('/admins', verifyToken, async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT u.id, u.email, COALESCE(e.first_name || ' ' || e.last_name, 'System Administrator') as name
+      FROM users u
+      LEFT JOIN employees e ON e.user_id = u.id
+      WHERE u.role = 'admin'
+    `);
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching admin list:', error);
+    res.status(500).json({ error: 'Server error fetching admin list.' });
   }
 });
 

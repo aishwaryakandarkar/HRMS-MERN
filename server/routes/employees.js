@@ -79,7 +79,8 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
     status,
     create_login,
     password,
-    total_leaves
+    total_leaves,
+    gender
   } = req.body;
 
   if (!employee_code || !first_name || !last_name || !email || !department || !designation || !joining_date || !salary) {
@@ -116,8 +117,8 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
     // Insert Employee profile
     const result = await db.query(
       `INSERT INTO employees 
-      (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status, total_leaves)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      (user_id, employee_code, first_name, last_name, email, phone, department, designation, joining_date, salary, pan, aadhar, status, total_leaves, gender)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *`,
       [
         userId,
@@ -133,11 +134,32 @@ router.post('/', verifyToken, isAdmin, async (req, res) => {
         pan || null,
         aadhar || null,
         status || 'Active',
-        total_leaves || 35
+        total_leaves || 35,
+        gender || 'Male'
       ]
     );
 
-    res.status(201).json(result.rows[0]);
+    const newEmp = result.rows[0];
+
+    // Seed default leave balances for this new employee
+    const isFemale = (gender || 'Male').toLowerCase() === 'female';
+    const balances = [
+      { type: 'CL', total: 12 },
+      { type: 'SL', total: 15 },
+      { type: 'EL', total: 15 },
+      { type: 'ML', total: isFemale ? 90 : 0 },
+      { type: 'PL', total: 3 },
+      { type: 'LOP', total: 999 }
+    ];
+
+    for (const bal of balances) {
+      await db.query(
+        'INSERT INTO leave_balances (employee_id, leave_type, total_leaves, used_leaves) VALUES ($1, $2, $3, 0)',
+        [newEmp.id, bal.type, bal.total]
+      );
+    }
+
+    res.status(201).json(newEmp);
   } catch (error) {
     console.error('Error creating employee:', error);
     res.status(500).json({ error: 'Server error creating employee profile.' });
@@ -160,7 +182,8 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
     pan,
     aadhar,
     status,
-    total_leaves
+    total_leaves,
+    gender
   } = req.body;
 
   try {
@@ -177,8 +200,8 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
       `UPDATE employees 
       SET first_name = $1, last_name = $2, email = $3, phone = $4, department = $5, 
           designation = $6, joining_date = $7, salary = $8, pan = $9, aadhar = $10, status = $11,
-          total_leaves = $12
-      WHERE id = $13
+          total_leaves = $12, gender = $13
+      WHERE id = $14
       RETURNING *`,
       [
         first_name || currentEmp.first_name,
@@ -193,6 +216,7 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
         aadhar !== undefined ? aadhar : currentEmp.aadhar,
         status || currentEmp.status,
         total_leaves !== undefined ? total_leaves : currentEmp.total_leaves,
+        gender || currentEmp.gender,
         req.params.id
       ]
     );

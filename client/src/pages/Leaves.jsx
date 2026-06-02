@@ -17,59 +17,59 @@ import {
 // ─────────────────────────────────────────────
 //  LEAVE BALANCE CARD (for employee role)
 // ─────────────────────────────────────────────
-const LeaveBalanceCard = ({ balance, loading }) => {
-  if (loading) {
+const LeaveBalanceCard = ({ balances, loading }) => {
+  if (loading || !balances) {
     return (
-      <div className="glass-panel rounded-xl border border-slate-900 p-5 animate-pulse">
-        <div className="h-4 w-32 bg-slate-800 rounded mb-4" />
-        <div className="grid grid-cols-3 gap-4">
-          {[1, 2, 3].map(i => <div key={i} className="h-16 bg-slate-800 rounded-lg" />)}
-        </div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        {[1, 2, 3, 4, 5, 6].map(i => (
+          <div key={i} className="glass-panel rounded-xl border border-slate-900 p-4 animate-pulse">
+            <div className="h-4 w-12 bg-slate-800 rounded mb-2" />
+            <div className="h-6 w-20 bg-slate-800 rounded" />
+          </div>
+        ))}
       </div>
     );
   }
 
-  const usedPct = balance ? Math.min(100, Math.round((balance.used_leaves / Math.max(1, balance.total_leaves)) * 100)) : 0;
-
   return (
-    <div className="glass-panel rounded-xl border border-brand-500/20 bg-gradient-to-r from-brand-950/30 to-indigo-950/20 p-5 shadow-xl">
-      <div className="flex items-center gap-2 mb-4">
-        <Umbrella className="h-4 w-4 text-brand-400" />
-        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">My Leave Balance — Current Year</span>
-      </div>
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      {balances.map((bal) => {
+        const remaining = bal.remaining_leaves;
+        const total = bal.total_leaves;
+        const used = bal.used_leaves;
+        const pct = Math.min(100, Math.round((used / Math.max(1, total)) * 100));
 
-      <div className="grid grid-cols-3 gap-4 mb-4">
-        <div className="text-center p-3 rounded-xl bg-slate-900/60">
-          <p className="text-2xl font-extrabold text-slate-200">{balance?.total_leaves ?? 35}</p>
-          <p className="text-[10px] text-slate-500 uppercase tracking-wider mt-1 font-semibold">Total Leaves</p>
-        </div>
-        <div className="text-center p-3 rounded-xl bg-rose-500/10 border border-rose-500/20">
-          <p className="text-2xl font-extrabold text-rose-400">{balance?.used_leaves ?? 0}</p>
-          <p className="text-[10px] text-slate-500 uppercase tracking-wider mt-1 font-semibold">Used</p>
-        </div>
-        <div className="text-center p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-          <p className="text-2xl font-extrabold text-emerald-400">{balance?.remaining_leaves ?? 35}</p>
-          <p className="text-[10px] text-slate-500 uppercase tracking-wider mt-1 font-semibold">Remaining</p>
-        </div>
-      </div>
-
-      {/* Progress bar */}
-      <div className="space-y-1.5">
-        <div className="flex justify-between text-xs text-slate-500">
-          <span>Leave utilisation</span>
-          <span className="text-slate-400 font-semibold">{usedPct}% used</span>
-        </div>
-        <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-700 ${
-              usedPct > 80 ? 'bg-gradient-to-r from-rose-500 to-red-400' 
-              : usedPct > 50 ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
-              : 'bg-gradient-to-r from-brand-500 to-emerald-400'
-            }`}
-            style={{ width: `${usedPct}%` }}
-          />
-        </div>
-      </div>
+        return (
+          <div key={bal.leave_type} className="glass-panel rounded-xl border border-slate-900 bg-slate-950/20 p-4 relative overflow-hidden flex flex-col justify-between">
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-brand-600 to-indigo-500" />
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-sm font-extrabold text-brand-400">{bal.leave_type}</span>
+                <span className="text-[10px] text-slate-500 font-semibold uppercase">{bal.leave_type === 'LOP' ? 'Loss of Pay' : 'Leaves'}</span>
+              </div>
+              <p className="text-xl font-black text-slate-200 tracking-tight">
+                {bal.leave_type === 'LOP' ? `${used} Days Used` : `${remaining} / ${total}`}
+              </p>
+              <p className="text-[10px] text-slate-500 font-semibold mt-1">
+                {bal.leave_type === 'LOP' ? 'Unlimited' : `${remaining} remaining`}
+              </p>
+            </div>
+            
+            {bal.leave_type !== 'LOP' && (
+              <div className="mt-3">
+                <div className="h-1 bg-slate-850 rounded-full overflow-hidden">
+                  <div 
+                    className={`h-full rounded-full ${
+                      pct > 80 ? 'bg-rose-500' : pct > 50 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`} 
+                    style={{ width: `${pct}%` }} 
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -89,7 +89,7 @@ const Leaves = () => {
 
   const [formData, setFormData] = useState({
     employee_id: '',
-    leave_type: 'Sick',
+    leave_type: 'CL',
     start_date: new Date().toISOString().split('T')[0],
     end_date: new Date().toISOString().split('T')[0],
     reason: ''
@@ -127,21 +127,24 @@ const Leaves = () => {
         const data = await res.json();
         setLeaveBalance(data);
       } else {
-        // Compute a fallback from leaves data
-        const approvedLeaves = leaves.filter(l => l.status === 'Approved');
-        const usedDays = approvedLeaves.reduce((acc, l) => {
-          const diff = (new Date(l.end_date) - new Date(l.start_date)) / (1000 * 60 * 60 * 24) + 1;
-          return acc + diff;
-        }, 0);
-        setLeaveBalance({ total_leaves: 35, used_leaves: usedDays, remaining_leaves: Math.max(0, 35 - usedDays) });
+        setLeaveBalance([
+          { leave_type: 'CL', total_leaves: 12, used_leaves: 0, remaining_leaves: 12 },
+          { leave_type: 'SL', total_leaves: 15, used_leaves: 0, remaining_leaves: 15 },
+          { leave_type: 'EL', total_leaves: 15, used_leaves: 0, remaining_leaves: 15 },
+          { leave_type: 'ML', total_leaves: user?.gender === 'Female' ? 90 : 0, used_leaves: 0, remaining_leaves: user?.gender === 'Female' ? 90 : 0 },
+          { leave_type: 'PL', total_leaves: 3, used_leaves: 0, remaining_leaves: 3 },
+          { leave_type: 'LOP', total_leaves: 999, used_leaves: 0, remaining_leaves: 999 }
+        ]);
       }
     } catch {
-      const approvedLeaves = leaves.filter(l => l.status === 'Approved');
-      const usedDays = approvedLeaves.reduce((acc, l) => {
-        const diff = (new Date(l.end_date) - new Date(l.start_date)) / (1000 * 60 * 60 * 24) + 1;
-        return acc + diff;
-      }, 0);
-      setLeaveBalance({ total_leaves: 35, used_leaves: usedDays, remaining_leaves: Math.max(0, 35 - usedDays) });
+      setLeaveBalance([
+        { leave_type: 'CL', total_leaves: 12, used_leaves: 0, remaining_leaves: 12 },
+        { leave_type: 'SL', total_leaves: 15, used_leaves: 0, remaining_leaves: 15 },
+        { leave_type: 'EL', total_leaves: 15, used_leaves: 0, remaining_leaves: 15 },
+        { leave_type: 'ML', total_leaves: user?.gender === 'Female' ? 90 : 0, used_leaves: 0, remaining_leaves: user?.gender === 'Female' ? 90 : 0 },
+        { leave_type: 'PL', total_leaves: 3, used_leaves: 0, remaining_leaves: 3 },
+        { leave_type: 'LOP', total_leaves: 999, used_leaves: 0, remaining_leaves: 999 }
+      ]);
     } finally {
       setBalanceLoading(false);
     }
@@ -209,7 +212,7 @@ const Leaves = () => {
     const targetId = user?.employeeId || '';
     setFormData({
       employee_id: targetId,
-      leave_type: 'Sick',
+      leave_type: 'CL',
       start_date: new Date().toISOString().split('T')[0],
       end_date: new Date().toISOString().split('T')[0],
       reason: ''
@@ -318,7 +321,7 @@ const Leaves = () => {
 
       {/* ── Employee: Leave Balance Banner ── */}
       {isEmployee && (
-        <LeaveBalanceCard balance={leaveBalance} loading={balanceLoading} />
+        <LeaveBalanceCard balances={leaveBalance} loading={balanceLoading} />
       )}
 
       {/* ── Admin: Stats Cards ── */}
@@ -484,11 +487,12 @@ const Leaves = () => {
               <div>
                 <label className="form-label">Leave Category Type *</label>
                 <select name="leave_type" value={formData.leave_type} onChange={handleInputChange} className="form-input">
-                  <option value="Sick">Sick Leave (Medical rest)</option>
-                  <option value="Casual">Casual Leave (Short vacation)</option>
-                  <option value="Earned">Earned Leave (Accrued holidays)</option>
-                  <option value="Maternity">Maternity Leave</option>
-                  <option value="LOP">Loss of Pay (Unpaid absences)</option>
+                  <option value="CL">Casual Leave (CL)</option>
+                  <option value="SL">Sick Leave (SL)</option>
+                  <option value="EL">Earned Leave (EL)</option>
+                  <option value="ML">Maternity Leave (ML)</option>
+                  <option value="PL">Privilege Leave (PL)</option>
+                  <option value="LOP">Loss of Pay (LOP)</option>
                 </select>
               </div>
 
@@ -517,9 +521,13 @@ const Leaves = () => {
               </div>
 
               {/* Balance reminder */}
-              {isEmployee && leaveBalance && (
+              {isEmployee && leaveBalance && Array.isArray(leaveBalance) && (
                 <div className="px-3 py-2 rounded-lg bg-brand-500/10 border border-brand-500/20 text-xs text-brand-300">
-                  You have <span className="font-bold text-brand-200">{leaveBalance.remaining_leaves}</span> leaves remaining out of {leaveBalance.total_leaves}.
+                  You have <span className="font-bold text-brand-200">{
+                    leaveBalance.find(b => b.leave_type === formData.leave_type)?.remaining_leaves ?? 0
+                  }</span> leaves remaining for {formData.leave_type} out of {
+                    leaveBalance.find(b => b.leave_type === formData.leave_type)?.total_leaves ?? 0
+                  }.
                 </div>
               )}
 

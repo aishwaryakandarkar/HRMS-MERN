@@ -18,7 +18,7 @@ const Attendance = () => {
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchDate, setSearchDate] = useState(new Date().toISOString().split('T')[0]);
-  const [clockedState, setClockedState] = useState({ clockedIn: false, record: null });
+  const [clockedState, setClockedState] = useState({ clockedIn: false, clockedOut: false, record: null });
   const [systemTime, setSystemTime] = useState(new Date().toLocaleTimeString());
   const [errorState, setErrorState] = useState('');
 
@@ -49,7 +49,7 @@ const Attendance = () => {
     }
   ];
 
-  const checkCurrentUserState = (attList, empList) => {
+  const checkCurrentUserState = async (attList, empList) => {
     // Use JWT employeeId first, then fall back to email matching
     const myEmpId = user?.employeeId;
     const employeeProfile = myEmpId
@@ -58,15 +58,31 @@ const Attendance = () => {
 
     if (!employeeProfile) return;
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const todaysRecord = attList.find(
-      a => a.employee_id === employeeProfile.id && a.date && a.date.includes(todayStr)
-    );
+    try {
+      const response = await fetch(`/api/attendance/today/${employeeProfile.id}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (response.ok) {
+        const statusData = await response.json();
+        setClockedState({
+          clockedIn: statusData.clockedIn,
+          clockedOut: statusData.clockedOut,
+          record: statusData.record
+        });
+      } else {
+        throw new Error('API failed');
+      }
+    } catch (err) {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const todaysRecord = attList.find(
+        a => a.employee_id === employeeProfile.id && a.date && a.date.includes(todayStr)
+      );
 
-    if (todaysRecord) {
-      setClockedState({ clockedIn: !todaysRecord.clock_out, record: todaysRecord });
-    } else {
-      setClockedState({ clockedIn: false, record: null });
+      if (todaysRecord) {
+        setClockedState({ clockedIn: !todaysRecord.clock_out, clockedOut: !!todaysRecord.clock_out, record: todaysRecord });
+      } else {
+        setClockedState({ clockedIn: false, clockedOut: false, record: null });
+      }
     }
   };
 
@@ -139,27 +155,33 @@ const Attendance = () => {
       return;
     }
 
-    const body = {
-      employee_id: targetEmpId,
-      date: new Date().toISOString().split('T')[0]
-    };
-
-    if (clockedState.clockedIn && clockedState.record) {
-      body.clock_out = new Date().toTimeString().split(' ')[0];
-    } else {
-      body.clock_in = new Date().toTimeString().split(' ')[0];
+    if (clockedState.clockedOut) {
+      alert("You have already completed your attendance for today!");
+      return;
     }
 
+    const isClockOut = clockedState.clockedIn;
+    const endpoint = isClockOut ? '/api/attendance/clockout' : '/api/attendance/clockin';
+    const body = {
+      employee_id: targetEmpId
+    };
+
     try {
-      const response = await fetch('/api/attendance', {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
+      const data = await response.json();
       if (response.ok) {
         loadData();
       } else {
-        throw new Error('API update failed');
+        if (data.error) {
+          alert(data.error);
+          setErrorState(data.error);
+        } else {
+          throw new Error('API update failed');
+        }
       }
     } catch (err) {
       // Offline fallback
@@ -171,12 +193,18 @@ const Attendance = () => {
         first_name: 'Faculty', last_name: 'Member', employee_code: 'EMP001', department: 'Administration'
       };
 
-      if (clockedState.clockedIn && clockedState.record) {
+      if (isClockOut) {
         updatedAttendance = attendance.map(a =>
           a.employee_id === targetEmpId && a.date && a.date.includes(todayStr)
             ? { ...a, clock_out: timeStr } : a
         );
       } else {
+        const exists = attendance.some(a => a.employee_id === targetEmpId && a.date && a.date.includes(todayStr));
+        if (exists) {
+          alert("You have already clocked in today!");
+          return;
+        }
+
         const newRecord = {
           id: Date.now(), employee_id: targetEmpId,
           first_name: targetEmp.first_name, last_name: targetEmp.last_name,
@@ -189,7 +217,14 @@ const Attendance = () => {
 
       setAttendance(updatedAttendance);
       localStorage.setItem('hrms_attendance_mock', JSON.stringify(updatedAttendance));
-      checkCurrentUserState(updatedAttendance, employees);
+      
+      if (isClockOut) {
+        const matchingRecord = updatedAttendance.find(a => a.employee_id === targetEmpId && a.date && a.date.includes(todayStr));
+        setClockedState({ clockedIn: false, clockedOut: true, record: matchingRecord });
+      } else {
+        const matchingRecord = updatedAttendance.find(a => a.employee_id === targetEmpId && a.date && a.date.includes(todayStr));
+        setClockedState({ clockedIn: true, clockedOut: false, record: matchingRecord });
+      }
     }
   };
 
@@ -230,17 +265,24 @@ const Attendance = () => {
             </p>
           </div>
 
-          <button
-            onClick={handleClockAction}
-            className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm shadow-xl transition-all duration-300 flex justify-center items-center gap-2 active:scale-[0.98] ${
-              clockedState.clockedIn
-                ? 'bg-gradient-to-r from-rose-600 to-red-500 hover:brightness-110 text-white shadow-red-500/10'
-                : 'bg-gradient-to-r from-brand-600 to-indigo-500 hover:brightness-110 text-white shadow-brand-500/10'
-            }`}
-          >
-            <Clock className="h-4 w-4" />
-            {clockedState.clockedIn ? 'Clock Out' : 'Clock In'}
-          </button>
+          {clockedState.clockedOut ? (
+            <div className="w-full py-3.5 px-6 rounded-xl font-bold text-sm bg-slate-900 border border-slate-800 text-slate-400 flex justify-center items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              Attendance Complete for Today
+            </div>
+          ) : (
+            <button
+              onClick={handleClockAction}
+              className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm shadow-xl transition-all duration-300 flex justify-center items-center gap-2 active:scale-[0.98] ${
+                clockedState.clockedIn
+                  ? 'bg-gradient-to-r from-rose-600 to-red-500 hover:brightness-110 text-white shadow-red-500/10'
+                  : 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white shadow-emerald-500/10'
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              {clockedState.clockedIn ? 'Clock Out' : 'Clock In'}
+            </button>
+          )}
 
           {errorState && (
             <p className="mt-3 text-xs text-rose-400 font-medium">{errorState}</p>
