@@ -47,15 +47,31 @@ export const AuthProvider = ({ children }) => {
     setLoading(false);
   }, []);
 
-  const login = (jwtToken, userData) => {
+  const login = (jwtToken, refreshToken, userData) => {
     localStorage.setItem('hrms_token', jwtToken);
+    localStorage.setItem('hrms_refresh_token', refreshToken);
     localStorage.setItem('hrms_user', JSON.stringify(userData));
     setToken(jwtToken);
     setUser(userData);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const refreshToken = localStorage.getItem('hrms_refresh_token');
+    // Invalidate the refresh token server-side
+    if (refreshToken) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+      } catch (err) {
+        // Ignore network errors during logout — still clear local state
+        console.warn('Server logout call failed, clearing local session anyway.');
+      }
+    }
     localStorage.removeItem('hrms_token');
+    localStorage.removeItem('hrms_refresh_token');
     localStorage.removeItem('hrms_user');
     setToken(null);
     setUser(null);
@@ -167,7 +183,7 @@ const MainLayout = () => {
 
   const menuItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
-    { name: 'Employees', path: '/employees', icon: Users },
+    { name: user?.role === 'employee' ? 'My Profile' : 'Employees', path: '/employees', icon: Users },
     { name: 'Attendance', path: '/attendance', icon: CalendarClock },
     { name: 'Leaves', path: '/leaves', icon: FileSpreadsheet },
     { name: 'Payroll', path: '/payroll', icon: Calculator },

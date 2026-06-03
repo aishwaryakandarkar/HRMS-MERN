@@ -8,6 +8,57 @@ const { verifyToken } = require('../middleware/auth');
 // @access  Private
 router.get('/stats', verifyToken, async (req, res) => {
   try {
+    if (req.user.role === 'employee') {
+      const employee_id = req.user.employeeId;
+
+      // 1. daysPresent
+      const currentMonth = new Date().getMonth() + 1;
+      const currentYear = new Date().getFullYear();
+      const attendanceResult = await db.query(
+        "SELECT COUNT(*) FROM attendance WHERE employee_id = $1 AND EXTRACT(MONTH FROM date) = $2 AND EXTRACT(YEAR FROM date) = $3",
+        [employee_id, currentMonth, currentYear]
+      );
+      const daysPresent = parseInt(attendanceResult.rows[0].count) || 0;
+
+      // 2. leaveBalance
+      const leaveBalances = await db.query(
+        "SELECT leave_type, total_leaves, used_leaves FROM leave_balances WHERE employee_id = $1",
+        [employee_id]
+      );
+      const leaveBalance = { CL: 0, SL: 0, EL: 0 };
+      leaveBalances.rows.forEach(row => {
+        if (['CL', 'SL', 'EL'].includes(row.leave_type)) {
+          leaveBalance[row.leave_type] = row.total_leaves - row.used_leaves;
+        }
+      });
+
+      // 3. pendingLeaves
+      const pendingLeavesResult = await db.query(
+        "SELECT COUNT(*) FROM leaves WHERE employee_id = $1 AND status = 'Pending'",
+        [employee_id]
+      );
+      const pendingLeaves = parseInt(pendingLeavesResult.rows[0].count) || 0;
+
+      // 4. lastPayslipMonth
+      const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      const lastPayslipMonth = `${monthNames[new Date().getMonth()]} ${currentYear}`;
+
+      // 5. pendingAppraisal
+      const appraisalResult = await db.query(
+        "SELECT id FROM appraisals WHERE employee_id = $1 AND status = 'pending_self' LIMIT 1",
+        [employee_id]
+      );
+      const pendingAppraisal = appraisalResult.rows.length > 0;
+
+      return res.json({
+        daysPresent,
+        leaveBalance,
+        pendingLeaves,
+        lastPayslipMonth,
+        pendingAppraisal
+      });
+    }
+
     // 1. Total active employees
     const employeesCountResult = await db.query("SELECT COUNT(*) FROM employees WHERE status = 'Active'");
     const totalEmployees = parseInt(employeesCountResult.rows[0].count) || 0;

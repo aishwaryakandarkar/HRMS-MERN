@@ -285,5 +285,48 @@ router.delete('/:id', verifyToken, isAdmin, async (req, res) => {
     res.status(500).json({ error: 'Server error deleting employee.' });
   }
 });
+// @route   PATCH /api/employees/:id
+// @desc    Update employee profile (Employee can only update phone and bank_account)
+// @access  Private
+router.patch('/:id', verifyToken, async (req, res) => {
+  if (req.user.role !== 'employee') {
+    return res.status(403).json({ error: 'Only employees can use this endpoint to update their profiles.' });
+  }
+
+  const targetId = parseInt(req.params.id);
+  const myEmpId = req.user.employeeId || req.user.employee_id;
+
+  if (targetId !== parseInt(myEmpId)) {
+    return res.status(403).json({ error: 'Forbidden. You can only update your own profile.' });
+  }
+
+  const { phone, bank_account } = req.body;
+
+  try {
+    const empCheck = await db.query('SELECT * FROM employees WHERE id = $1', [targetId]);
+    if (empCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+
+    const currentEmp = empCheck.rows[0];
+
+    const result = await db.query(
+      `UPDATE employees 
+       SET phone = $1, bank_account = $2
+       WHERE id = $3
+       RETURNING *`,
+      [
+        phone !== undefined ? phone : currentEmp.phone,
+        bank_account !== undefined ? bank_account : currentEmp.bank_account,
+        targetId
+      ]
+    );
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('Error updating employee profile (PATCH):', error);
+    res.status(500).json({ error: 'Server error updating profile.' });
+  }
+});
 
 module.exports = router;

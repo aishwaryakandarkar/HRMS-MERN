@@ -9,7 +9,8 @@ import {
   Bell, 
   Activity,
   Award,
-  Download
+  Download,
+  AlertCircle
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -26,7 +27,8 @@ import {
 } from 'recharts';
 
 const Dashboard = () => {
-  const { token } = useContext(AuthContext);
+  const { token, user } = useContext(AuthContext);
+  const isAdmin = user?.role === 'admin';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [appraisalCycle, setAppraisalCycle] = useState(null);
@@ -125,20 +127,21 @@ const Dashboard = () => {
     );
   }
 
-  const { counters, departmentStats, attendanceTrend, recentActivities } = data;
+  // Admin-only: destructure aggregated counters/chart data
+  const counters = isAdmin ? (data.counters || {}) : {};
+  const departmentStats = isAdmin ? (data.departmentStats || []) : [];
+  const attendanceTrend = isAdmin ? (data.attendanceTrend || []) : [];
+  const recentActivities = isAdmin ? (data.recentActivities || []) : [];
 
-  const cardStats = [
+  const cardStats = isAdmin ? [
     { name: 'Total Employees', value: counters.totalEmployees, icon: Users, color: 'text-indigo-400 bg-indigo-500/10' },
     { name: 'Attendance Rate', value: `${counters.attendanceRateToday}%`, icon: CalendarCheck, color: 'text-emerald-400 bg-emerald-500/10' },
     { name: 'Pending Leaves', value: counters.pendingLeaves, icon: FileSpreadsheet, color: 'text-amber-400 bg-amber-500/10' },
-    { name: 'Monthly Payroll', value: `₹${counters.totalPayroll.toLocaleString('en-IN')}`, icon: Wallet, color: 'text-sky-400 bg-sky-500/10' }
-  ];
+    { name: 'Monthly Payroll', value: `₹${(counters.totalPayroll || 0).toLocaleString('en-IN')}`, icon: Wallet, color: 'text-sky-400 bg-sky-500/10' }
+  ] : [];
 
   // Customized colors for Recharts department distribution
   const COLORS = ['#6366f1', '#4f46e5', '#818cf8', '#a5b4fc', '#c7d2fe'];
-
-  const { user } = useContext(AuthContext);
-  const isAdmin = user?.role === 'admin';
 
   const handleDownloadPayrollReport = async () => {
     const d = new Date();
@@ -168,6 +171,110 @@ const Dashboard = () => {
       alert('Error downloading report.');
     }
   };
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-8 max-w-7xl mx-auto">
+        <div className="relative glass-panel rounded-2xl p-6 overflow-hidden border border-slate-800/80 bg-gradient-to-r from-slate-900/60 to-brand-950/20">
+          <div className="absolute top-0 right-0 p-8 opacity-10">
+            <Award className="h-40 w-40 text-brand-400" />
+          </div>
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-2">
+              <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                Welcome back, {user?.name || 'Faculty Member'}
+              </h2>
+              <p className="text-slate-400 max-w-2xl">
+                Access your profile, clock in or out to log attendance, apply for leave requests, and view your monthly salary slip details.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {data.pendingAppraisal && (
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <AlertCircle className="h-6 w-6 text-amber-400" />
+              <p className="text-amber-400 font-semibold text-sm sm:text-base">You have a pending self-assessment. Complete it →</p>
+            </div>
+            <a href="/appraisals" className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 rounded-lg font-bold text-sm whitespace-nowrap shadow-lg shadow-amber-500/20">Complete Now</a>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Card 1 */}
+          <div className="glass-panel glass-panel-hover rounded-xl p-5 border border-slate-800/70">
+            <div className="flex items-center justify-between">
+              <div className="p-2.5 rounded-lg text-emerald-400 bg-emerald-500/10"><CalendarCheck className="h-5 w-5" /></div>
+            </div>
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-slate-400">Days Present This Month</h3>
+              <p className="mt-1 text-2xl font-bold text-slate-100 tracking-tight">{data.daysPresent}</p>
+            </div>
+          </div>
+          
+          {/* Card 2 */}
+          <div className="glass-panel glass-panel-hover rounded-xl p-5 border border-slate-800/70">
+            <div className="flex items-center justify-between">
+              <div className="p-2.5 rounded-lg text-indigo-400 bg-indigo-500/10"><Activity className="h-5 w-5" /></div>
+            </div>
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-slate-400">Leave Balance</h3>
+              <p className="mt-1 text-lg font-bold text-slate-100 tracking-tight">CL: {data.leaveBalance?.CL || 0} / SL: {data.leaveBalance?.SL || 0} / EL: {data.leaveBalance?.EL || 0}</p>
+            </div>
+          </div>
+          
+          {/* Card 3 */}
+          <div className="glass-panel glass-panel-hover rounded-xl p-5 border border-slate-800/70">
+            <div className="flex items-center justify-between">
+              <div className="p-2.5 rounded-lg text-amber-400 bg-amber-500/10"><FileSpreadsheet className="h-5 w-5" /></div>
+            </div>
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-slate-400">Pending Leave Requests</h3>
+              <p className="mt-1 text-2xl font-bold text-slate-100 tracking-tight">{data.pendingLeaves}</p>
+            </div>
+          </div>
+          
+          {/* Card 4 */}
+          <div className="glass-panel glass-panel-hover rounded-xl p-5 border border-slate-800/70 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <div className="p-2.5 rounded-lg text-sky-400 bg-sky-500/10"><Wallet className="h-5 w-5" /></div>
+              </div>
+              <div className="mt-4">
+                <h3 className="text-sm font-medium text-slate-400">Latest Payslip</h3>
+                <p className="mt-1 text-lg font-bold text-slate-100 tracking-tight">{data.lastPayslipMonth}</p>
+              </div>
+            </div>
+            <button 
+              onClick={async () => {
+                const d = new Date();
+                const month = d.getMonth() + 1;
+                const year = d.getFullYear();
+                const url = `/api/payroll/payslip/${user.employeeId}?month=current&year=current`;
+                try {
+                  const response = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+                  if (!response.ok) { alert('Failed to download payslip'); return; }
+                  const blob = await response.blob();
+                  const objectUrl = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = objectUrl;
+                  a.download = `Payslip_${month}_${year}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  window.URL.revokeObjectURL(objectUrl);
+                } catch (err) { alert('Error downloading payslip.'); }
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 rounded border border-sky-500/20 transition-colors text-xs font-semibold self-start"
+            >
+              <Download className="h-3.5 w-3.5" /> Download
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">

@@ -6,45 +6,6 @@ const Joi = require('joi');
 const validate = require('../middleware/validate');
 
 // ========================
-// SHARED ROUTES
-// ========================
-
-// @route   GET /api/appraisals/:id
-// @desc    Get single appraisal detail with KPIs
-router.get('/:id', verifyToken, async (req, res) => {
-  try {
-    const appraisalRes = await db.query(
-      `SELECT a.*, c.title as cycle_title, c.year, e.first_name, e.last_name, e.department, e.designation
-       FROM appraisals a
-       JOIN appraisal_cycles c ON a.cycle_id = c.id
-       JOIN employees e ON a.employee_id = e.id
-       WHERE a.id = $1`,
-      [req.params.id]
-    );
-
-    if (appraisalRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Appraisal not found' });
-    }
-
-    const appraisal = appraisalRes.rows[0];
-
-    if (req.user.role !== 'admin' && req.user.employeeId !== appraisal.employee_id) {
-      return res.status(403).json({ error: 'Forbidden. You can only view your own appraisal.' });
-    }
-
-    const kpisRes = await db.query('SELECT * FROM kpi_scores WHERE appraisal_id = $1', [req.params.id]);
-
-    res.json({
-      ...appraisal,
-      kpis: kpisRes.rows
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-// ========================
 // EMPLOYEE ROUTES
 // ========================
 
@@ -309,6 +270,45 @@ router.patch('/:id/manager-review', verifyToken, isAdmin, validate(managerReview
     }
 
     res.json({ message: 'Manager review completed successfully', appraisal });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ========================
+// SHARED ROUTES (must be last — /:id is a catch-all)
+// ========================
+
+// @route   GET /api/appraisals/:id
+// @desc    Get single appraisal detail with KPIs
+router.get('/:id', verifyToken, async (req, res) => {
+  try {
+    const appraisalRes = await db.query(
+      `SELECT a.*, c.title as cycle_title, c.year, e.first_name, e.last_name, e.department, e.designation
+       FROM appraisals a
+       JOIN appraisal_cycles c ON a.cycle_id = c.id
+       JOIN employees e ON a.employee_id = e.id
+       WHERE a.id = $1`,
+      [req.params.id]
+    );
+
+    if (appraisalRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Appraisal not found' });
+    }
+
+    const appraisal = appraisalRes.rows[0];
+
+    if (req.user.role !== 'admin' && req.user.employeeId !== appraisal.employee_id) {
+      return res.status(403).json({ error: 'Forbidden. You can only view your own appraisal.' });
+    }
+
+    const kpisRes = await db.query('SELECT * FROM kpi_scores WHERE appraisal_id = $1', [req.params.id]);
+
+    res.json({
+      ...appraisal,
+      kpis: kpisRes.rows
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });

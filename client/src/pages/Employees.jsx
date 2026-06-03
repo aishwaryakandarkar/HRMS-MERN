@@ -14,13 +14,24 @@ import {
   Building2,
   BadgeCheck,
   CalendarDays,
-  User
+  User,
+  Wallet
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────
 //  EMPLOYEE SELF-PROFILE CARD (role = employee)
 // ─────────────────────────────────────────────
-const EmployeeProfileCard = ({ emp }) => {
+const EmployeeProfileCard = ({ emp, onUpdate }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm, setEditForm] = useState({ phone: emp.phone || '', bank_account: emp.bank_account || '' });
+  const [updating, setUpdating] = useState(false);
+
+  const handleSave = async () => {
+    setUpdating(true);
+    await onUpdate(editForm);
+    setUpdating(false);
+    setIsEditing(false);
+  };
   const joinDate = emp.joining_date ? new Date(emp.joining_date).toLocaleDateString('en-IN', {
     year: 'numeric', month: 'long', day: 'numeric'
   }) : '—';
@@ -56,14 +67,42 @@ const EmployeeProfileCard = ({ emp }) => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <DetailCard icon={<BadgeCheck className="h-4 w-4 text-brand-400" />} label="Employee ID" value={emp.employee_code} mono />
         <DetailCard icon={<Mail className="h-4 w-4 text-indigo-400" />} label="Campus Email" value={emp.email} />
-        <DetailCard icon={<Phone className="h-4 w-4 text-emerald-400" />} label="Phone" value={emp.phone || '—'} />
         <DetailCard icon={<Building2 className="h-4 w-4 text-amber-400" />} label="Department" value={emp.department} />
         <DetailCard icon={<CalendarDays className="h-4 w-4 text-purple-400" />} label="Date of Joining" value={joinDate} />
         <DetailCard icon={<User className="h-4 w-4 text-slate-400" />} label="Designation" value={emp.designation} />
+        <DetailCard icon={<BadgeCheck className="h-4 w-4 text-emerald-400" />} label="Salary" value={`₹${parseFloat(emp.salary || 0).toLocaleString('en-IN')}`} />
+        {!isEditing && <DetailCard icon={<Phone className="h-4 w-4 text-emerald-400" />} label="Phone" value={emp.phone || '—'} />}
+        {!isEditing && <DetailCard icon={<Wallet className="h-4 w-4 text-sky-400" />} label="Bank Account" value={emp.bank_account || '—'} />}
       </div>
 
+      {isEditing ? (
+        <div className="glass-panel p-4 rounded-xl border border-brand-500/50 space-y-4 bg-brand-500/5">
+          <h4 className="text-sm font-bold text-white mb-2">Update Contact & Bank Details</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Phone Number</label>
+              <input type="text" className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500" value={editForm.phone} onChange={(e) => setEditForm({...editForm, phone: e.target.value})} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Bank Account</label>
+              <input type="text" className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500" value={editForm.bank_account} onChange={(e) => setEditForm({...editForm, bank_account: e.target.value})} />
+            </div>
+          </div>
+          <div className="flex gap-2 justify-end mt-4">
+            <button onClick={() => setIsEditing(false)} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">Cancel</button>
+            <button onClick={handleSave} disabled={updating} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition-colors">{updating ? 'Saving...' : 'Save Changes'}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-center mt-4">
+          <button onClick={() => setIsEditing(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors">
+            <Edit3 className="h-4 w-4" /> Edit Profile Details
+          </button>
+        </div>
+      )}
+
       <p className="text-center text-xs text-slate-600 pt-2">
-        Contact HR administration to update your profile information.
+        Contact HR administration to update other profile information.
       </p>
     </div>
   );
@@ -95,6 +134,8 @@ const Employees = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [currentEmployee, setCurrentEmployee] = useState(null);
   const [error, setError] = useState('');
+
+  const isAdmin = user?.role === 'admin';
 
   // Form states
   const [formData, setFormData] = useState({
@@ -276,7 +317,7 @@ const Employees = () => {
   });
 
   // ── EMPLOYEE ROLE VIEW ──
-  if (user?.role === 'employee') {
+  if (!isAdmin) {
     return (
       <div className="space-y-6 max-w-7xl mx-auto">
         <div className="border-b border-slate-900 pb-5">
@@ -288,7 +329,25 @@ const Employees = () => {
             <div className="h-8 w-8 animate-spin rounded-full border-3 border-brand-500 border-t-transparent" />
           </div>
         ) : myProfile ? (
-          <EmployeeProfileCard emp={myProfile} />
+          <EmployeeProfileCard 
+            emp={myProfile} 
+            onUpdate={async (updates) => {
+              try {
+                const res = await fetch(`/api/employees/${myProfile.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                  body: JSON.stringify(updates)
+                });
+                if (res.ok) {
+                  fetchEmployees();
+                } else {
+                  alert('Failed to update profile');
+                }
+              } catch (err) {
+                alert('Network error updating profile');
+              }
+            }} 
+          />
         ) : (
           <div className="text-center py-16 text-slate-500">
             <User className="h-12 w-12 mx-auto mb-3 opacity-30" />
