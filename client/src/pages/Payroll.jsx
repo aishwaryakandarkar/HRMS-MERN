@@ -15,7 +15,8 @@ import {
   CircleMinus,
   ArrowDownCircle,
   CreditCard,
-  Printer
+  Printer,
+  Download
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
@@ -255,15 +256,145 @@ const Payroll = () => {
   const { token, user } = useContext(AuthContext);
   const isEmployee = user?.role === 'employee';
 
+  const [employees, setEmployees] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [loadingEmployees, setLoadingEmployees] = useState(true);
+
+  useEffect(() => {
+    const fetchEmployees = async () => {
+      try {
+        const res = await fetch('/api/employees', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setEmployees(data);
+        }
+      } catch (err) {
+        console.error('Failed to fetch employees', err);
+      } finally {
+        setLoadingEmployees(false);
+      }
+    };
+    fetchEmployees();
+  }, [token]);
+
+  const downloadPayslip = async (employeeId, name, month, year) => {
+    try {
+      const response = await fetch(`/api/payroll/payslip/${employeeId}?month=${month}&year=${year}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        alert(errorData.error || 'Failed to download payslip');
+        return;
+      }
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `payslip_${name.replace(/\\s+/g, '_')}_${month}_${year}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Download error:', err);
+      alert('An error occurred while downloading the payslip.');
+    }
+  };
+
+  const EmployeeListSection = () => (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-900 pb-4">
+        <div>
+          <h3 className="text-lg font-bold text-slate-200">Payslip Generation</h3>
+          <p className="text-xs text-slate-400">Select month and year to generate PDF payslips.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <select 
+            value={selectedMonth} 
+            onChange={(e) => setSelectedMonth(Number(e.target.value))}
+            className="form-input text-sm py-1.5 w-32"
+          >
+            {Array.from({ length: 12 }).map((_, i) => (
+              <option key={i+1} value={i+1}>{new Date(0, i).toLocaleString('default', { month: 'long' })}</option>
+            ))}
+          </select>
+          <select 
+            value={selectedYear} 
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            className="form-input text-sm py-1.5 w-24"
+          >
+            {[selectedYear - 1, selectedYear, selectedYear + 1].map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="glass-panel rounded-xl border border-slate-800 overflow-hidden">
+        {loadingEmployees ? (
+          <div className="p-8 flex justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" /></div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm whitespace-nowrap">
+              <thead className="bg-slate-900/80 text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Employee ID</th>
+                  <th className="px-4 py-3 font-semibold">Name</th>
+                  <th className="px-4 py-3 font-semibold">Designation</th>
+                  <th className="px-4 py-3 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {employees.map(emp => {
+                  const empName = `${emp.first_name} ${emp.last_name}`;
+                  const showButton = !isEmployee || String(user?.employeeId) === String(emp.id);
+                  return (
+                    <tr key={emp.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="px-4 py-3 text-slate-300 font-mono text-xs">{emp.employee_code}</td>
+                      <td className="px-4 py-3 text-slate-200 font-medium">{empName}</td>
+                      <td className="px-4 py-3 text-slate-400">{emp.designation}</td>
+                      <td className="px-4 py-3 text-right">
+                        {showButton && (
+                          <button 
+                            onClick={() => downloadPayslip(emp.id, empName, selectedMonth, selectedYear)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 rounded border border-brand-500/20 transition-colors text-xs font-semibold"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Payslip
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {employees.length === 0 && (
+                  <tr>
+                    <td colSpan="4" className="px-4 py-8 text-center text-slate-500 text-sm">No employees found.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   // ── Employee: show salary slip
   if (isEmployee) {
     return (
-      <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="space-y-8 max-w-7xl mx-auto">
         <div className="border-b border-slate-900 pb-5">
           <h2 className="text-2xl font-bold tracking-tight text-white">My Payroll</h2>
           <p className="text-sm text-slate-400 mt-1">Your current month salary structure and take-home breakdown.</p>
         </div>
         <SalarySlip token={token} user={user} />
+        
+        {/* New Payslip Download Section for Employee */}
+        <EmployeeListSection />
       </div>
     );
   }
@@ -497,6 +628,9 @@ const Payroll = () => {
           )}
         </div>
       </div>
+      
+      {/* Admin Employee Payslip Section */}
+      <EmployeeListSection />
     </div>
   );
 };

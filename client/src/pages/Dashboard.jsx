@@ -8,7 +8,8 @@ import {
   TrendingUp, 
   Bell, 
   Activity,
-  Award
+  Award,
+  Download
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -28,6 +29,8 @@ const Dashboard = () => {
   const { token } = useContext(AuthContext);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [appraisalCycle, setAppraisalCycle] = useState(null);
+  const [appraisalData, setAppraisalData] = useState([]);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -79,7 +82,39 @@ const Dashboard = () => {
       }
     };
 
+    const fetchAppraisals = async () => {
+      const savedUser = JSON.parse(localStorage.getItem('hrms_user') || '{}');
+      if (savedUser?.role !== 'admin') return;
+      
+      try {
+        const cRes = await fetch('/api/appraisals/cycles', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (cRes.ok) {
+          const cycles = await cRes.json();
+          const closed = cycles.find(c => c.status === 'closed');
+          if (closed) {
+            setAppraisalCycle(closed);
+            const aRes = await fetch(`/api/appraisals/cycles/${closed.id}/appraisals`, {
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (aRes.ok) {
+              const apps = await aRes.json();
+              setAppraisalData(apps.map(a => ({
+                name: a.first_name,
+                Self: a.self_rating || 0,
+                Manager: a.manager_rating || 0
+              })));
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load appraisal trends', err);
+      }
+    };
+
     fetchStats();
+    fetchAppraisals();
   }, [token]);
 
   if (loading || !data) {
@@ -105,6 +140,35 @@ const Dashboard = () => {
   const { user } = useContext(AuthContext);
   const isAdmin = user?.role === 'admin';
 
+  const handleDownloadPayrollReport = async () => {
+    const d = new Date();
+    const month = d.getMonth() + 1;
+    const year = d.getFullYear();
+    const url = `/api/reports/payroll-summary?month=${month}&year=${year}`;
+    
+    try {
+      const response = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!response.ok) {
+        alert('Failed to download report');
+        return;
+      }
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = `Payroll_Summary_${month}_${year}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      console.error('Download error:', err);
+      alert('Error downloading report.');
+    }
+  };
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Welcome Banner */}
@@ -112,16 +176,28 @@ const Dashboard = () => {
         <div className="absolute top-0 right-0 p-8 opacity-10">
           <Award className="h-40 w-40 text-brand-400" />
         </div>
-        <div className="relative z-10 space-y-2">
-          <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            {isAdmin ? 'Administrative Dashboard' : `Welcome back, ${user?.name || 'Faculty Member'}`}
-          </h2>
-          <p className="text-slate-400 max-w-2xl">
-            {isAdmin 
-              ? 'Manage your faculty members, track monthly attendance metrics, analyze leave submissions, and run payroll calculations efficiently.'
-              : 'Access your profile, clock in or out to log attendance, apply for leave requests, and view your monthly salary slip details.'
-            }
-          </p>
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              {isAdmin ? 'Administrative Dashboard' : `Welcome back, ${user?.name || 'Faculty Member'}`}
+            </h2>
+            <p className="text-slate-400 max-w-2xl">
+              {isAdmin 
+                ? 'Manage your faculty members, track monthly attendance metrics, analyze leave submissions, and run payroll calculations efficiently.'
+                : 'Access your profile, clock in or out to log attendance, apply for leave requests, and view your monthly salary slip details.'
+              }
+            </p>
+          </div>
+          {isAdmin && (
+            <div className="shrink-0 mt-4 sm:mt-0">
+              <button 
+                onClick={handleDownloadPayrollReport}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg transition-colors text-sm font-semibold shadow-lg shadow-brand-500/20"
+              >
+                <Download className="h-4 w-4" /> Download Payroll Report
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -207,6 +283,41 @@ const Dashboard = () => {
           </div>
         </div>
       </div>
+
+      {/* Appraisals Trend Chart */}
+      {isAdmin && (
+        <div className="glass-panel rounded-xl p-6 border border-slate-800/70">
+          <h3 className="text-base font-semibold text-slate-200 mb-5 flex items-center gap-2">
+            <Award className="h-4 w-4 text-brand-400" /> 
+            {appraisalCycle ? `Latest Appraisal Ratings — ${appraisalCycle.title}` : 'Latest Appraisal Ratings'}
+          </h3>
+          
+          {!appraisalCycle ? (
+            <div className="flex items-center justify-center h-48 border border-slate-800 border-dashed rounded-xl bg-slate-900/30 text-slate-500">
+              No closed appraisal cycle data available yet.
+            </div>
+          ) : (
+            <div className="h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={appraisalData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                  <XAxis dataKey="name" stroke="#64748b" fontSize={11} tickLine={false} />
+                  <YAxis stroke="#64748b" domain={[0, 5]} ticks={[1, 2, 3, 4, 5]} fontSize={11} tickLine={false} />
+                  <Tooltip 
+                    contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px' }}
+                    labelStyle={{ color: '#94a3b8' }}
+                    itemStyle={{ color: '#e2e8f0' }}
+                    cursor={{fill: '#1e293b', opacity: 0.4}}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
+                  <Bar dataKey="Self" fill="#3b82f6" name="Self Rating" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Manager" fill="#10b981" name="Manager Rating" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Recent Activities & Core Alerts */}
       <div className="glass-panel rounded-xl p-6 border border-slate-800/70">

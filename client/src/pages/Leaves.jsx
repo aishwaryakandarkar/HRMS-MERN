@@ -11,7 +11,8 @@ import {
   FileText,
   Umbrella,
   TrendingDown,
-  CircleDot
+  CircleDot,
+  Download
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────
@@ -301,6 +302,30 @@ const Leaves = () => {
 
   const isEmployee = user?.role === 'employee';
 
+  const handleDownloadLeaveReport = async () => {
+    try {
+      const response = await fetch('/api/reports/leave-balances', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!response.ok) {
+        alert('Failed to download report');
+        return;
+      }
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = `Leave_Balances_Report.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      console.error('Download error:', err);
+      alert('Error downloading report.');
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page Header */}
@@ -311,12 +336,22 @@ const Leaves = () => {
             {isEmployee ? 'Track your leave balance and submit new leave requests.' : 'Review leave applications and manage faculty leave schedules.'}
           </p>
         </div>
-        <button
-          onClick={handleApplyClick}
-          className="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white font-medium text-sm px-4 py-2.5 rounded-lg shadow-lg shadow-brand-500/10 transition-all active:scale-[0.98]"
-        >
-          <Plus className="h-4 w-4" /> Submit Leave Request
-        </button>
+        <div className="flex items-center gap-3">
+          {!isEmployee && (
+            <button
+              onClick={handleDownloadLeaveReport}
+              className="flex items-center gap-2 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 border border-brand-500/20 font-medium text-sm px-4 py-2.5 rounded-lg transition-all active:scale-[0.98]"
+            >
+              <Download className="h-4 w-4" /> Leave Report
+            </button>
+          )}
+          <button
+            onClick={handleApplyClick}
+            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white font-medium text-sm px-4 py-2.5 rounded-lg shadow-lg shadow-brand-500/10 transition-all active:scale-[0.98]"
+          >
+            <Plus className="h-4 w-4" /> Submit Leave Request
+          </button>
+        </div>
       </div>
 
       {/* ── Employee: Leave Balance Banner ── */}

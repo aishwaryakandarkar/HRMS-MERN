@@ -7,8 +7,23 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Enable Middlewares
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
+app.use(helmet());
 app.use(cors());
 app.use(express.json());
+
+app.use('/api/auth', rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  message: { error: 'Too many login attempts. Try again later.' }
+}));
+
+app.use('/api/', rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 100
+}));
 
 // Basic sanity check route
 app.get('/health', (req, res) => {
@@ -24,16 +39,22 @@ const payrollRoutes = require('./routes/payroll');
 const dashboardRoutes = require('./routes/dashboard');
 const expenseRoutes = require('./routes/expenses');
 const holidayRoutes = require('./routes/holidays');
+const reportsRoutes = require('./routes/reports');
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/leaves', leaveRoutes);
+app.use('/api/payroll/payslip', require('./routes/payslip'));
 app.use('/api/payroll', payrollRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/holidays', holidayRoutes);
+app.use('/api/reports', reportsRoutes);
+app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/audit', require('./routes/audit'));
+app.use('/api/appraisals', require('./routes/appraisals'));
 
 // Create and start the HTTP server with port conflict handling
 const startExpressServer = (port) => {

@@ -9,7 +9,8 @@ import {
   Clock3,
   CheckCircle2,
   TrendingUp,
-  User
+  User,
+  Download
 } from 'lucide-react';
 
 const Attendance = () => {
@@ -140,6 +141,33 @@ const Attendance = () => {
   useEffect(() => {
     loadData();
   }, [token, searchDate]);
+
+  const handleExport = async () => {
+    const [year, month] = searchDate.split('-');
+    const url = `/api/attendance/export?month=${month}&year=${year}`;
+    
+    try {
+      const response = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!response.ok) {
+        alert('Failed to export data');
+        return;
+      }
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = `Attendance_${month}_${year}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      console.error('Export error:', err);
+      alert('Error exporting file.');
+    }
+  };
 
   const handleClockAction = async () => {
     setErrorState('');
@@ -369,16 +397,26 @@ const Attendance = () => {
           {/* Date filter */}
           <div className="glass-panel rounded-xl p-4 border border-slate-900 flex items-center gap-4 bg-slate-950/20">
             <Calendar className="h-5 w-5 text-slate-400" />
-            <div className="flex-1">
-              <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
-                {isEmployee ? 'Browse My Attendance by Date' : 'Review Specific Date Logs'}
-              </label>
-              <input
-                type="date"
-                value={searchDate}
-                onChange={(e) => setSearchDate(e.target.value)}
-                className="w-full bg-transparent border-none text-slate-200 focus:outline-none text-sm font-semibold mt-0.5 cursor-pointer"
-              />
+            <div className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">
+                  {isEmployee ? 'Browse My Attendance by Date' : 'Review Specific Date Logs'}
+                </label>
+                <input
+                  type="date"
+                  value={searchDate}
+                  onChange={(e) => setSearchDate(e.target.value)}
+                  className="bg-transparent border-none text-slate-200 focus:outline-none text-sm font-semibold mt-0.5 cursor-pointer"
+                />
+              </div>
+              {!isEmployee && (
+                <button 
+                  onClick={handleExport}
+                  className="inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 rounded border border-brand-500/20 transition-colors text-xs font-semibold"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export Excel
+                </button>
+              )}
             </div>
           </div>
         </div>

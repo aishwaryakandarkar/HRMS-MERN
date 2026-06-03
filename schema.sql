@@ -157,3 +157,73 @@ INSERT INTO holidays (name, date, type) VALUES
 ('Dussehra (Vijayadashami)', '2026-10-22', 'Public Holiday'),
 ('Diwali (Laxmi Puja)', '2026-11-08', 'Public Holiday'),
 ('Christmas', '2026-12-25', 'Public Holiday');
+
+-- Notifications table
+CREATE TABLE IF NOT EXISTS notifications (
+  id           SERIAL PRIMARY KEY,
+  user_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  title        VARCHAR(150) NOT NULL,
+  message      TEXT NOT NULL,
+  type         VARCHAR(50) NOT NULL,
+  is_read      BOOLEAN DEFAULT FALSE,
+  created_at   TIMESTAMP DEFAULT NOW()
+);
+
+-- Audit logs
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER REFERENCES users(id),
+  user_email  VARCHAR(150),
+  action      VARCHAR(100) NOT NULL,
+  target_type VARCHAR(50),
+  target_id   INTEGER,
+  details     JSONB,
+  ip_address  VARCHAR(45),
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+-- Refresh tokens
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  token       TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMP NOT NULL,
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+-- Appraisal Cycles
+CREATE TABLE IF NOT EXISTS appraisal_cycles (
+  id          SERIAL PRIMARY KEY,
+  title       VARCHAR(150) NOT NULL,
+  year        INTEGER NOT NULL,
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  status      VARCHAR(20) DEFAULT 'open',
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+-- Appraisals
+CREATE TABLE IF NOT EXISTS appraisals (
+  id                  SERIAL PRIMARY KEY,
+  cycle_id            INTEGER REFERENCES appraisal_cycles(id),
+  employee_id         INTEGER REFERENCES employees(id),
+  self_rating         INTEGER CHECK (self_rating BETWEEN 1 AND 5),
+  self_comments       TEXT,
+  self_submitted_at   TIMESTAMP,
+  manager_rating      INTEGER CHECK (manager_rating BETWEEN 1 AND 5),
+  manager_comments    TEXT,
+  manager_reviewed_at TIMESTAMP,
+  recommended_increment_pct NUMERIC(5,2),
+  status              VARCHAR(30) DEFAULT 'pending_self',
+  created_at          TIMESTAMP DEFAULT NOW(),
+  UNIQUE(cycle_id, employee_id)
+);
+
+-- KPI Scores
+CREATE TABLE IF NOT EXISTS kpi_scores (
+  id           SERIAL PRIMARY KEY,
+  appraisal_id INTEGER REFERENCES appraisals(id) ON DELETE CASCADE,
+  kpi_name     VARCHAR(100) NOT NULL,
+  self_score   INTEGER CHECK (self_score BETWEEN 1 AND 5),
+  manager_score INTEGER CHECK (manager_score BETWEEN 1 AND 5)
+);

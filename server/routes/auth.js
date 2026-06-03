@@ -2,7 +2,10 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const Joi = require('joi');
 const { verifyToken } = require('../middleware/auth');
+const validate = require('../middleware/validate');
 const db = require('../db');
 require('dotenv').config();
 
@@ -61,7 +64,11 @@ router.post('/register', async (req, res) => {
 
 // @route   POST /api/auth/login
 // @desc    Authenticate user & get token
-router.post('/login', async (req, res) => {
+const loginSchema = Joi.object({
+  email: Joi.string().email().required(),
+  password: Joi.string().min(6).required()
+});
+router.post('/login', validate(loginSchema), async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -88,14 +95,25 @@ router.post('/login', async (req, res) => {
     const employee = empResult.rows.length > 0 ? empResult.rows[0] : null;
 
     // Generate JWT
-    const token = jwt.sign(
+    const accessToken = jwt.sign(
       { id: user.id, email: user.email, role: user.role, employeeId: employee ? employee.id : null },
       JWT_SECRET,
-      { expiresIn: '24h' }
+      { expiresIn: '15m' }
+    );
+
+    // Generate Refresh Token
+    const refreshToken = crypto.randomBytes(64).toString('hex');
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
+
+    await db.query(
+      'INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)',
+      [user.id, refreshToken, expiresAt]
     );
 
     res.json({
-      token,
+      accessToken,
+      refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -108,6 +126,52 @@ router.post('/login', async (req, res) => {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Server error during login.' });
   }
+});
+
+// @route   POST /api/auth/refresh
+// @desc    Refresh access token
+router.post('/refresh', async (req, res) => {
+  const { refreshToken } = req.body;
+  if (!refreshToken) return res.status(401).json({ error: 'No refresh token provided' });
+
+  try {
+    const result = await db.query('SELECT * FROM refresh_tokens WHERE token = $1 AND expires_at > NOW()', [refreshToken]);
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid or expired refresh token' });
+    }
+
+    const tokenRecord = result.rows[0];
+    const userResult = await db.query('SELECT * FROM users WHERE id = $1', [tokenRecord.user_id]);
+    const user = userResult.rows[0];
+
+    const empResult = await db.query('SELECT id FROM employees WHERE user_id = $1', [user.id]);
+    const employee = empResult.rows.length > 0 ? empResult.rows[0] : null;
+
+    const accessToken = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, employeeId: employee ? employee.id : null },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
+    res.json({ accessToken });
+  } catch (err) {
+    console.error('Refresh error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// @route   POST /api/auth/logout
+// @desc    Logout user (clear refresh token)
+router.post('/logout', async (req, res) => {
+  const { refreshToken } = req.body;
+  if (refreshToken) {
+    try {
+      await db.query('DELETE FROM refresh_tokens WHERE token = $1', [refreshToken]);
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  }
+  res.json({ message: 'Logged out' });
 });
 
 // @route   GET /api/auth/admins

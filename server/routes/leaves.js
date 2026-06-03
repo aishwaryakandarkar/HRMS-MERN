@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { verifyToken, isAdmin } = require('../middleware/auth');
+const { sendMail } = require('../utils/mailer');
+const { logAudit } = require('../utils/audit');
+const Joi = require('joi');
+const validate = require('../middleware/validate');
 
 // @route   GET /api/leaves/balance/:employee_id
 // @desc    Get leave balance for an employee
@@ -111,7 +115,13 @@ router.get('/', verifyToken, async (req, res) => {
 // @route   POST /api/leaves
 // @desc    Submit a leave request
 // @access  Private
-router.post('/', verifyToken, async (req, res) => {
+const applyLeaveSchema = Joi.object({
+  leave_type: Joi.string().valid('CL', 'SL', 'EL', 'ML', 'PL', 'LOP').required(),
+  start_date: Joi.date().iso().required(),
+  end_date: Joi.date().iso().min(Joi.ref('start_date')).required()
+}).unknown(true);
+
+router.post('/', verifyToken, validate(applyLeaveSchema), async (req, res) => {
   const { employee_id, leave_type, start_date, end_date, reason } = req.body;
 
   if (!employee_id || !leave_type || !start_date || !end_date || !reason) {
@@ -152,6 +162,28 @@ router.post('/', verifyToken, async (req, res) => {
        RETURNING *`,
       [employee_id, leave_type, start_date, end_date, reason]
     );
+
+    // Notify admins about new leave request
+    try {
+      const empRes = await db.query('SELECT first_name, last_name FROM employees WHERE id = $1', [employee_id]);
+      const empName = empRes.rows[0] ? `${empRes.rows[0].first_name} ${empRes.rows[0].last_name}` : 'An employee';
+      
+      const adminRes = await db.query("SELECT id FROM users WHERE role = 'admin'");
+      const adminIds = adminRes.rows.map(row => row.id);
+      
+      const title = 'New Leave Request';
+      const message = `${empName} has applied for ${leave_type} leave from ${start_date} to ${end_date}.`;
+      
+      for (let adminId of adminIds) {
+        await db.query(
+          `INSERT INTO notifications (user_id, title, message, type) VALUES ($1, $2, $3, $4)`,
+          [adminId, title, message, 'leave_applied']
+        );
+      }
+    } catch (notifErr) {
+      console.error('Error sending admin notifications:', notifErr);
+    }
+
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error('Error submitting leave request:', error);
@@ -199,6 +231,57 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
        WHERE employee_id = $1 AND leave_type = $2`,
       [leave.employee_id, leave.leave_type]
     );
+
+    // Send notification and email to employee
+    try {
+      const userRes = await db.query(
+        `SELECT u.id as user_id, u.email as user_email
+         FROM employees e
+         JOIN users u ON e.user_id = u.id
+         WHERE e.id = $1`,
+        [leave.employee_id]
+      );
+      
+      if (userRes.rows.length > 0) {
+        const targetUserId = userRes.rows[0].user_id;
+        const targetEmail = userRes.rows[0].user_email;
+        
+        const title = `Leave ${status}`;
+        const startStr = new Date(leave.start_date).toISOString().split('T')[0];
+        const endStr = new Date(leave.end_date).toISOString().split('T')[0];
+        const message = `Your ${leave.leave_type} leave from ${startStr} to ${endStr} has been ${status.toLowerCase()}.`;
+        const type = status === 'Approved' ? 'leave_approved' : 'leave_rejected';
+        
+        // Insert notification
+        await db.query(
+          `INSERT INTO notifications (user_id, title, message, type) VALUES ($1, $2, $3, $4)`,
+          [targetUserId, title, message, type]
+        );
+        
+        // Send email
+        const htmlBody = `
+          <div style="font-family: sans-serif; padding: 20px;">
+            <h2>Leave Application ${status}</h2>
+            <p>${message}</p>
+            <hr />
+            <p><small>This is an automated notification from College HRMS.</small></p>
+          </div>
+        `;
+        
+        sendMail(targetEmail, title, htmlBody);
+      }
+    } catch (notifErr) {
+      console.error('Error sending leave status notification/email:', notifErr);
+    }
+
+    // Log Audit
+    const action = status === 'Approved' ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED';
+    await logAudit(req, action, 'leave', updatedLeave.id, {
+      employee_id: leave.employee_id,
+      leave_type: leave.leave_type,
+      start_date: leave.start_date,
+      end_date: leave.end_date
+    });
 
     res.json(updatedLeave);
   } catch (error) {

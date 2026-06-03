@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { verifyToken, isAdmin } = require('../middleware/auth');
+const { logAudit } = require('../utils/audit');
+const Joi = require('joi');
+const validate = require('../middleware/validate');
 
 // @route   GET /api/employees
 // @desc    Get employees. Admin sees all; Employee sees only their own profile.
@@ -63,7 +66,16 @@ router.get('/:id', verifyToken, async (req, res) => {
 // @route   POST /api/employees
 // @desc    Create new employee (Admin only)
 // @access  Private/Admin
-router.post('/', verifyToken, isAdmin, async (req, res) => {
+const createEmployeeSchema = Joi.object({
+  first_name: Joi.string().min(2).required(),
+  last_name: Joi.string().min(2).required(),
+  email: Joi.string().email().required(),
+  salary: Joi.number().min(0).required(),
+  designation: Joi.string().optional(),
+  department: Joi.string().optional()
+}).unknown(true);
+
+router.post('/', verifyToken, isAdmin, validate(createEmployeeSchema), async (req, res) => {
   const {
     employee_code,
     first_name,
@@ -226,7 +238,15 @@ router.put('/:id', verifyToken, isAdmin, async (req, res) => {
       await db.query('UPDATE users SET email = $1 WHERE id = $2', [email, currentEmp.user_id]);
     }
 
-    res.json(result.rows[0]);
+    const updatedEmp = result.rows[0];
+
+    // Log Audit
+    await logAudit(req, 'EMPLOYEE_UPDATED', 'employee', updatedEmp.id, {
+      employee_code: updatedEmp.employee_code,
+      name: `${updatedEmp.first_name} ${updatedEmp.last_name}`
+    });
+
+    res.json(updatedEmp);
   } catch (error) {
     console.error('Error updating employee:', error);
     res.status(500).json({ error: 'Server error updating employee.' });
@@ -252,6 +272,12 @@ router.delete('/:id', verifyToken, isAdmin, async (req, res) => {
 
     // Delete employee
     await db.query('DELETE FROM employees WHERE id = $1', [req.params.id]);
+
+    // Log Audit
+    await logAudit(req, 'EMPLOYEE_DELETED', 'employee', req.params.id, {
+      employee_code: emp.employee_code,
+      name: `${emp.first_name} ${emp.last_name}`
+    });
 
     res.json({ message: 'Employee profile deleted successfully.' });
   } catch (error) {

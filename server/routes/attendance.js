@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, isAdmin } = require('../middleware/auth');
+const Joi = require('joi');
+const validate = require('../middleware/validate');
 
 // @route   GET /api/attendance
 // @desc    Get attendance records. Admin sees all; Employee sees only their own.
@@ -152,7 +154,9 @@ router.get('/today/:employee_id', verifyToken, async (req, res) => {
 // @route   POST /api/attendance/clockin
 // @desc    Clock in for today
 // @access  Private
-router.post('/clockin', verifyToken, async (req, res) => {
+const clockinSchema = Joi.object().unknown(true);
+
+router.post('/clockin', verifyToken, validate(clockinSchema), async (req, res) => {
   const { employee_id } = req.body;
 
   if (!employee_id) {
@@ -240,6 +244,83 @@ router.post('/clockout', verifyToken, async (req, res) => {
   } catch (error) {
     console.error('Error in clock-out:', error);
     res.status(500).json({ error: 'Server error during clock-out.' });
+  }
+});
+
+// @route   GET /api/attendance/export
+// @desc    Export attendance records to excel
+// @access  Private/Admin
+router.get('/export', verifyToken, isAdmin, async (req, res) => {
+  const { month, year, employeeId } = req.query;
+  const ExcelJS = require('exceljs');
+
+  try {
+    let queryText = `
+      SELECT a.*, e.first_name, e.last_name
+      FROM attendance a
+      JOIN employees e ON a.employee_id = e.id
+      WHERE 1=1
+    `;
+    const params = [];
+    
+    if (month && year) {
+      params.push(month, year);
+      queryText += ` AND EXTRACT(MONTH FROM a.date) = $${params.length - 1} AND EXTRACT(YEAR FROM a.date) = $${params.length}`;
+    }
+    
+    if (employeeId) {
+      params.push(employeeId);
+      queryText += ` AND a.employee_id = $${params.length}`;
+    }
+
+    queryText += ' ORDER BY a.date DESC, a.clock_in DESC';
+
+    const result = await db.query(queryText, params);
+
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Attendance');
+
+    worksheet.columns = [
+      { header: 'Employee Name', key: 'name', width: 25 },
+      { header: 'Date', key: 'date', width: 15 },
+      { header: 'Clock In', key: 'clock_in', width: 15 },
+      { header: 'Clock Out', key: 'clock_out', width: 15 },
+      { header: 'Hours Worked', key: 'hours', width: 15 }
+    ];
+
+    // Style headers
+    worksheet.getRow(1).font = { bold: true };
+
+    result.rows.forEach(row => {
+      let hours = 0;
+      if (row.clock_in && row.clock_out) {
+        // Simple time diff assuming same day
+        const inParts = row.clock_in.split(':');
+        const outParts = row.clock_out.split(':');
+        const inMs = (+inParts[0]) * 60 * 60 + (+inParts[1]) * 60 + (+inParts[2] || 0);
+        const outMs = (+outParts[0]) * 60 * 60 + (+outParts[1]) * 60 + (+outParts[2] || 0);
+        hours = (outMs - inMs) / 3600;
+      }
+      
+      const dateStr = row.date instanceof Date ? row.date.toISOString().split('T')[0] : row.date;
+
+      worksheet.addRow({
+        name: `${row.first_name} ${row.last_name}`,
+        date: dateStr,
+        clock_in: row.clock_in,
+        clock_out: row.clock_out || 'N/A',
+        hours: hours > 0 ? hours.toFixed(2) : 0
+      });
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename=attendance_export.xlsx');
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error('Export error:', error);
+    res.status(500).json({ error: 'Server error exporting attendance.' });
   }
 });
 

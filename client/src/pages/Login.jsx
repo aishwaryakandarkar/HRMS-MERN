@@ -26,7 +26,7 @@ const Login = () => {
       const data = await response.json();
 
       if (response.ok) {
-        login(data.token, data.user);
+        login(data.accessToken, data.refreshToken, data.user);
         navigate('/');
       } else {
         setError(data.error || 'Invalid email or password.');
@@ -44,7 +44,8 @@ const Login = () => {
           employeeId: null
         };
         const mockToken = 'mock_jwt_token_for_college_hrms';
-        login(mockToken, mockUser);
+        const mockRefreshToken = 'mock_refresh_token';
+        login(mockToken, mockRefreshToken, mockUser);
         navigate('/');
       } else if (email === 'john.doe@college.edu' && password === 'admin123') {
         const mockUser = {
@@ -55,7 +56,8 @@ const Login = () => {
           employeeId: 1
         };
         const mockToken = 'mock_jwt_token_for_college_hrms';
-        login(mockToken, mockUser);
+        const mockRefreshToken = 'mock_refresh_token';
+        login(mockToken, mockRefreshToken, mockUser);
         navigate('/');
       } else {
         setError('Connection failed. For offline preview, use admin@college.edu and admin123');

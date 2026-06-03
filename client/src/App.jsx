@@ -12,7 +12,10 @@ import {
   User, 
   GraduationCap,
   Wallet,
-  Info
+  Info,
+  Bell,
+  Check,
+  Award
 } from 'lucide-react';
 
 // Pages
@@ -24,6 +27,7 @@ import Leaves from './pages/Leaves';
 import Payroll from './pages/Payroll';
 import Expenses from './pages/Expenses';
 import QuickInfo from './pages/QuickInfo';
+import Appraisals from './pages/Appraisals';
 
 // Auth Context
 export const AuthContext = createContext(null);
@@ -85,12 +89,81 @@ const ProtectedRoute = ({ children }) => {
 
 // Layout with Sidebar and Header
 const MainLayout = () => {
-  const { user, logout } = useContext(AuthContext);
+  const { user, logout, token } = useContext(AuthContext);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
   const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
+
+  const fetchNotifications = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch notifications');
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 30000);
+    return () => clearInterval(interval);
+  }, [token]);
+
+  const unreadCount = notifications.filter(n => !n.is_read).length;
+
+  const handleMarkAsRead = async (id) => {
+    try {
+      await fetch(`/api/notifications/${id}/read`, {
+        method: 'PATCH',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      fetchNotifications();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      await fetch('/api/notifications/read-all', {
+        method: 'PATCH',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      fetchNotifications();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (showNotifications && !event.target.closest('.notification-container')) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showNotifications]);
+
+  const getRelativeTime = (dateStr) => {
+    const diff = Date.now() - new Date(dateStr).getTime();
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} hr ago`;
+    return `${Math.floor(hours / 24)} days ago`;
+  };
 
   const menuItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
@@ -98,6 +171,7 @@ const MainLayout = () => {
     { name: 'Attendance', path: '/attendance', icon: CalendarClock },
     { name: 'Leaves', path: '/leaves', icon: FileSpreadsheet },
     { name: 'Payroll', path: '/payroll', icon: Calculator },
+    { name: 'Appraisals', path: '/appraisals', icon: Award },
     { name: 'Expenses', path: '/expenses', icon: Wallet },
     { name: 'Quick Info', path: '/quickinfo', icon: Info },
   ];
@@ -176,6 +250,62 @@ const MainLayout = () => {
           </div>
 
           <div className="flex items-center gap-4">
+            {/* Notification Bell */}
+            <div className="relative notification-container">
+              <button 
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-900 hover:text-white relative"
+              >
+                <Bell className="h-5 w-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-rose-500 ring-2 ring-slate-950"></span>
+                )}
+              </button>
+              
+              {showNotifications && (
+                <div className="absolute right-0 mt-2 w-80 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl z-50 overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/50">
+                    <h3 className="font-semibold text-sm text-white">Notifications</h3>
+                    {unreadCount > 0 && (
+                      <button 
+                        onClick={handleMarkAllAsRead}
+                        className="text-xs text-brand-400 hover:text-brand-300 font-medium"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-80 overflow-y-auto">
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-sm text-slate-500">
+                        No notifications to show.
+                      </div>
+                    ) : (
+                      notifications.slice(0, 10).map((n) => (
+                        <div 
+                          key={n.id} 
+                          onClick={() => !n.is_read && handleMarkAsRead(n.id)}
+                          className={`px-4 py-3 border-b border-slate-800/50 hover:bg-slate-800/50 transition-colors cursor-pointer ${!n.is_read ? 'bg-brand-500/5' : ''}`}
+                        >
+                          <div className="flex justify-between items-start mb-1">
+                            <span className={`text-sm font-semibold ${!n.is_read ? 'text-white' : 'text-slate-300'}`}>
+                              {n.title}
+                            </span>
+                            <span className="text-[10px] text-slate-500 whitespace-nowrap ml-2">
+                              {getRelativeTime(n.created_at)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-400 line-clamp-2">
+                            {n.message.length > 60 ? n.message.substring(0, 60) + '...' : n.message}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* User Profile */}
             <div className="flex items-center gap-3">
               <div className="hidden text-right md:block">
@@ -197,6 +327,7 @@ const MainLayout = () => {
             <Route path="/attendance" element={<Attendance />} />
             <Route path="/leaves" element={<Leaves />} />
             <Route path="/payroll" element={<Payroll />} />
+            <Route path="/appraisals" element={<Appraisals />} />
             <Route path="/expenses" element={<Expenses />} />
             <Route path="/quickinfo" element={<QuickInfo />} />
             <Route path="*" element={<Navigate to="/" replace />} />
